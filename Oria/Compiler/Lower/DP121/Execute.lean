@@ -48,7 +48,7 @@ public def emit {params : Nat} (ctx : Calling.Context program k) (path : String)
     | _ => wrap call finish
   let chain ← Command.execute ctx.config ctx.bank (path ++ "/macro") scope.fragment target
   let shape : Stack.Shape := ⟨captures.length, saved.size, 0⟩
-  pure ⟨(if shape.needed then Stack.push ctx.storage shape else []) ++
+  pure ⟨(if shape.needed then [Stack.push ctx.storage shape] else []) ++
       inputs ++ save ++ chain.commands ++ restore ++
       (if shape.needed then Stack.pop ctx.storage else []),
     helpers ++ chain.helpers⟩

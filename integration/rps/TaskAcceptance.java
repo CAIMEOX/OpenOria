@@ -27,8 +27,8 @@ public final class TaskAcceptance {
     }
 
     private static void run(GameTestHelper t) {
-        t.getLevel().getGameRules().set(GameRules.MAX_COMMAND_SEQUENCE_LENGTH, 512, t.getLevel().getServer());
         var variants = new String[]{"task_test", "task_stack"};
+        var limits = new int[]{200, 240};
         var variant = new int[]{0};
         var phase = new int[]{0};
         var launched = new boolean[]{false};
@@ -38,6 +38,8 @@ public final class TaskAcceptance {
             t.assertTrue(get(t, "#phase", vm) == 0,
                 "a task slice or ordinary entry retained the execution phase");
             if (!launched[0]) {
+                t.getLevel().getGameRules().set(GameRules.MAX_COMMAND_SEQUENCE_LENGTH,
+                    limits[variant[0]], t.getLevel().getServer());
                 PlayerAcceptance.server(t, "scoreboard players set #input task.points 3");
                 PlayerAcceptance.server(t, "scoreboard players set #noise task.points 0");
                 PlayerAcceptance.server(t, "scoreboard players set #effects task.points 0");
@@ -94,14 +96,34 @@ public final class TaskAcceptance {
                 t.assertTrue(status == 2 && get(t, "#plain", "task.points") == 1,
                     "replacement task did not resume after cancellation");
                 t.assertTrue(get(t, "#effects", "task.points") == 40, "cancelled continuation executed an effect");
+                PlayerAcceptance.server(t, "scoreboard players set #signals task.points 0");
+                invoke(t, ns, "signal");
+                phase[0] = 5;
+            } else if (phase[0] == 5) {
+                t.assertTrue(status == 2 && get(t, "#signals", "task.points") == 1,
+                    "a shared callee submitted as a root completes the job");
+                invoke(t, ns, "twice");
+                phase[0] = 6;
+            } else if (phase[0] == 6) {
+                t.assertTrue(status == 2 && get(t, "#signals", "task.points") == 13,
+                    "two calls from the same parent resume at their own landings");
+                PlayerAcceptance.server(t, "scoreboard players set #input task.points -1");
+                invoke(t, ns, "twice");
+                phase[0] = 7;
+            } else if (phase[0] == 7) {
+                t.assertTrue(status == 3 && get(t, "#signals", "task.points") == 13,
+                    "callee failure skips the caller's success continuation");
+                invoke(t, ns, "signal");
+                phase[0] = 8;
+            } else if (phase[0] == 8) {
+                t.assertTrue(status == 3, "fallible mixed-use callee fails at its root exit");
                 t.getLevel().getGameRules().set(GameRules.MAX_COMMAND_SEQUENCE_LENGTH, 64, t.getLevel().getServer());
                 invoke(t, ns, "start");
-                phase[0] = 5;
+                phase[0] = 9;
             } else {
                 t.assertTrue(status == 4, "insufficient server quota was repeatedly rescheduled");
                 var data = t.getLevel().getServer().getCommandStorage().get(Identifier.parse(ns + ".task:runtime"));
                 t.assertTrue(!data.contains("arena") && !data.contains("stack"), "task workspace survived completion");
-                t.getLevel().getGameRules().set(GameRules.MAX_COMMAND_SEQUENCE_LENGTH, 512, t.getLevel().getServer());
                 if (++variant[0] == variants.length) t.succeed();
                 else {
                     phase[0] = 0;

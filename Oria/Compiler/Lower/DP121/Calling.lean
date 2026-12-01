@@ -46,7 +46,7 @@ public def invoke (ctx : Context program k)
   let outputs ← Stack.parallel ctx.bank results
   let defn := program.definitionAt callee
   let target ← ctx.config.function s!"__oria/m{callee.val}/b{defn.entry.index.val}"
-  pure ((if shape.needed then Stack.push ctx.storage shape else []) ++ save ++
+  pure ((if shape.needed then [Stack.push ctx.storage shape] else []) ++ save ++
     stackArguments.map Stack.move ++ inputs ++ [.function target] ++ restore ++ outputs ++
     (if shape.needed then Stack.pop ctx.storage else []))
 

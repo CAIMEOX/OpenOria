@@ -5,8 +5,11 @@ public import Lean.Elab.Command
 public import Lean.EnvExtension
 public import Oria.Meta.Objects
 public import Oria.IR.Tree.Dependencies
+public import Oria.Verification
+import Lean.Meta.Tactic.Simp.Attr
 meta import all Oria.Meta.McFunction.Eval
 meta import all Oria.Language.Builder
+meta import all Oria.Verification
 import Lean.Compiler.IR.EmitUtil
 import Qq.MetaM
 
@@ -140,6 +143,39 @@ private def addDefinition
 private def generatedNames (decl : Name) : Name × Name × Name :=
   (decl ++ `signature, decl ++ `ref, decl ++ `call)
 
+private def addCallEquation (callName : Name) (type : Expr) (ref : Expr) : CoreM Unit := do
+  let (type, proof) ← MetaM.run' <| forallTelescopeReducing type fun params result => do
+    let_expr DeclRef sig := ← inferType ref | throwError "invalid call reference"
+    let ⟨_, source, _, object, r⟩ ← progView result
+    withLocalDeclD `σ q(Type) fun σ => do
+      have σ : Q(Type) := σ
+      withLocalDeclD `model q(Verification.Model $σ) fun m =>
+        withLocalDeclD `ctx q(Verification.Context $σ) fun ctx => do
+          let family := q(fun a : ObjTy => Option (Verification.Value a))
+          let mut obs := mkAppN (mkConst ``Args.nil [Level.zero, Level.zero]) #[mkConst ``ObjTy, family]
+          let mut args := mkAppN (mkConst ``Args.nil [Level.zero, Level.zero]) #[mkConst ``ObjTy, mkConst ``IR.Tree.Expr]
+          for param in params.reverse do
+            let decl ← param.fvarId!.getDecl
+            if decl.binderInfo == .implicit && (← isDefEq decl.type q(Region)) then continue
+            let ⟨_, a, _, _⟩ ← valView decl.type
+            obs ← mkAppOptM ``Args.cons #[mkConst ``ObjTy, family, a, none,
+              ← mkAppM ``Verification.observe #[ctx, param], obs]
+            args ← mkAppOptM ``Args.cons #[mkConst ``ObjTy, mkConst ``IR.Tree.Expr, a, none,
+              ← mkAppM ``Val.expr #[param], args]
+          let proof ← mkAppOptM ``Verification.denote_named_call #[σ, source, sig, r, object, m, ctx, ref, args]
+          let eq ← inferType proof
+          let_expr Eq ty lhs _ := eq | throwError "invalid call specification"
+          let lhs := mkAppN lhs.getAppFn (lhs.getAppArgs.pop.push (mkAppN (mkConst callName) params))
+          let rhs ← mkAppM ``Verification.Model.callAction #[m, ref, obs]
+          let binders := (#[σ, m, ctx] : Array Expr) ++ params
+          let type ← mkForallFVars binders (mkApp3 eq.getAppFn ty lhs rhs)
+          let proof ← mkLambdaFVars binders proof
+          pure (type, proof)
+  let name := callName ++ `denote
+  addDecl (.thmDecl {name, levelParams := [], type, value := proof})
+  addDocStringCore name "The named call's logical result under the current model's callee contract."
+  MetaM.run' <| addSimpTheorem simpExtension name true false .global 1000
+
 private def addMcFunction
     (decl : Name) (attr : Syntax) (kind : AttributeKind) : CoreM Unit := do
   Attribute.Builtin.ensureNoArgs attr
@@ -160,7 +196,8 @@ private def addMcFunction
     unless definition.safety == .safe do
       throwErrorAt attr "mcfunction declarations must be safe definitions"
   let (signatureName, refName, callName) := generatedNames decl
-  for name in [signatureName, refName, callName] do
+  let recipeName := decl ++ `recipe
+  for name in [signatureName, refName, callName, recipeName, callName ++ `denote] do
     if env.contains name then
       throwErrorAt attr "generated mcfunction declaration `{name}` already exists"
   let shape ← MetaM.run' <| analyze (mkConst refName) info.type
@@ -191,6 +228,9 @@ private def addMcFunction
       addDefinition bodyName info.type shape.callValue
     addDefinition callName info.type (mkConst bodyName)
     modifyEnv (exposeIRForMeta · callName)
+    addDefinition recipeName q(McFunction.Internal.Recipe) recipeValue
+    addDocStringCore recipeName "The sealed source definition shared by compilation and program verification."
+    addCallEquation callName info.type (mkConst refName)
     setEnv <| McFunctionRegistry.insert (← getEnv) decl {
       signature := elaborated.signature
       signatureName

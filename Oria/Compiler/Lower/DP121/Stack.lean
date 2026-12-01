@@ -72,13 +72,12 @@ public def begin (storage : ResourceId) : List (Command .plain) :=
 public def finish (storage : ResourceId) : List (Command .plain) :=
   [.data (.remove (path storage "stack"))]
 
-public def push (storage : ResourceId) (shape : Shape) : List (Command .plain) :=
+public def push (storage : ResourceId) (shape : Shape) (returnPC : Option Int32 := none) : Command .plain :=
   let words (n : Nat) := Array.replicate n (0 : Int32)
-  let value := nbt% {
+  let .compound fields := nbt% {
     locals: $(words shape.locals), saved: $(words shape.saved), result: $(words shape.result)}
-  [.data (.setValue (path storage "stack_draft") value),
-    .data (.appendFrom (path storage "stack") (path storage "stack_draft")),
-    .data (.remove (path storage "stack_draft"))]
+  let fields := returnPC.elim fields fun pc => .cons ⟨"return"⟩ (.int pc) fields
+  .data (.appendValue (path storage "stack") (.compound fields))
 
 public def pop (storage : ResourceId) : List (Command .plain) :=
   [.data (.remove (⟨storage, ⟨.key ⟨"stack"⟩, [.index (-1)]⟩⟩ : StoragePath))]

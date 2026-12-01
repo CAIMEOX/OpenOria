@@ -10,6 +10,8 @@ public def main (args : List String) : IO Unit := do
   | [output] => specimen.artifact.writeTo output
   | [output, "stack"] => spilled.artifact.writeTo output
   | [] =>
+      if singleCaller.artifact.files.any (·.contents.contains "\"return\"") then
+        throw (.userError "a single return destination must not require a saved selector")
       for file in synchronous.artifact.files do
         if file.contents.contains "#task." || file.contents.contains "schedule function" ||
             file.path.toString.contains "/task/" then

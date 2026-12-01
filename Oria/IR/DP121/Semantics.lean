@@ -58,6 +58,7 @@ private def indexValue : (field : MacroField) → MacroValue field → field.ty 
 @[expose] public def dataCommand {mode : Mode} (env : ModeEnv mode) : DataCommand mode → DataCommand
   | .setValue p v => .setValue (dataPath env p) v
   | .setFrom p q => .setFrom (dataPath env p) (dataPath env q)
+  | .appendValue p v => .appendValue (dataPath env p) v
   | .appendFrom p q => .appendFrom (dataPath env p) (dataPath env q)
   | .remove p => .remove (dataPath env p)
   | .get p => .get (dataPath env p)

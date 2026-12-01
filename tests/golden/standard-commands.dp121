@@ -26,9 +26,7 @@ data/stdtest/function/__oria/m10/b1/i0/macro.mcfunction
 $return run random reset stdtest:sequence $(p0) false false
 
 data/stdtest/function/__oria/m11/b0.mcfunction
-data modify storage stdtest:runtime "stack_draft" set value {"locals":[0,0],"saved":[],"result":[]}
-data modify storage stdtest:runtime "stack" append from storage stdtest:runtime "stack_draft"
-data remove storage stdtest:runtime "stack_draft"
+data modify storage stdtest:runtime "stack" append value {"locals":[0,0],"saved":[],"result":[]}
 function stdtest:__oria/m12/b0
 execute store result storage stdtest:runtime "stack"[-2]."locals"[0] int 1 run scoreboard players get #ret0 stdtest.oria
 data remove storage stdtest:runtime "stack"[-1]
@@ -81,9 +79,7 @@ execute store result storage stdtest:runtime "stack"[-1]."locals"[2] int 1 run s
 execute store result storage stdtest:runtime "stack"[-1]."locals"[1] int 1 run scoreboard players get #s3 stdtest.oria
 execute store result score #s0 stdtest.oria run data get storage stdtest:runtime "stack"[-1]."locals"[2]
 execute unless score #s0 stdtest.oria matches 1 run return run function stdtest:__oria/m1/b2
-data modify storage stdtest:runtime "stack_draft" set value {"locals":[0,0],"saved":[],"result":[]}
-data modify storage stdtest:runtime "stack" append from storage stdtest:runtime "stack_draft"
-data remove storage stdtest:runtime "stack_draft"
+data modify storage stdtest:runtime "stack" append value {"locals":[0,0],"saved":[],"result":[]}
 data modify storage stdtest:runtime "stack"[-1]."locals"[1] set from storage stdtest:runtime "stack"[-2]."locals"[0]
 data modify storage stdtest:runtime "stack"[-1]."locals"[0] set from storage stdtest:runtime "stack"[-2]."locals"[1]
 function stdtest:__oria/m18/b0
@@ -117,9 +113,7 @@ data/stdtest/function/__oria/m19/b0.mcfunction
 dialog show @a minecraft:server_links
 dialog show @a {"type":"minecraft:confirmation","title":"Continue?","yes":{"label":"Yes"},"no":{"label":"No"}}
 dialog show @a {"type":"minecraft:multi_action","title":"Settings","inputs":[{"type":"minecraft:text","key":"name","label":"Name"}],"actions":[{"label":"Done"}],"columns":1}
-data modify storage stdtest:runtime "stack_draft" set value {"locals":[0],"saved":[],"result":[]}
-data modify storage stdtest:runtime "stack" append from storage stdtest:runtime "stack_draft"
-data remove storage stdtest:runtime "stack_draft"
+data modify storage stdtest:runtime "stack" append value {"locals":[0],"saved":[],"result":[]}
 data modify storage stdtest:runtime "stack"[-1]."locals"[0] set value 12
 function stdtest:__oria/m20/b0
 data remove storage stdtest:runtime "stack"[-1]

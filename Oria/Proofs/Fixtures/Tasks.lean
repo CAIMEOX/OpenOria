@@ -102,7 +102,29 @@ private def failTask : Prog (Grade.suspension.seq .failure) Unit := do
 private def plain := (Scoreboard.set (.named "#plain") points 1).discard
 
 @[mcfunction]
+private def signal := show Prog _ Unit from do
+  Task.yield
+  let n ← Scoreboard.get (.named "#input") points
+  if n < 0 then Prog.fail
+  (Scoreboard.add (.one (.named "#signals")) points 1).discard
+
+@[mcfunction]
+private def twice := show Prog _ Unit from do
+  signal.call
+  Scoreboard.add (.one (.named "#signals")) points 10
+  (signal.call).discard
+
+@[mcfunction]
 private def pause : Prog .suspension Unit := Task.yield
+
+@[mcfunction]
+private def callPause : Prog .suspension Unit := do
+  pause.call
+  Task.yield
+
+@[datapack]
+public def singleCaller : Spec := build {ns := "single_caller"} do
+  task "work" callPause.ref
 
 @[mcfunction]
 private def dormant : Prog .suspension Unit := do
@@ -130,11 +152,13 @@ private def entries (id : ResourceId) : Builder Unit := do
   task "recovery" recovery.ref
   task "fail" failTask.ref
   task "plain" plain.ref
+  task "signal" signal.ref
+  task "twice" twice.ref
   entry "clobber" clobber.ref
   entry "snapshot" snapshot.ref
 
 @[datapack]
-public def specimen : Spec := build {ns := "task_test", sliceBudget := 512} (entries "task_test:result")
+public def specimen : Spec := build {ns := "task_test", sliceBudget := 200} (entries "task_test:result")
 
 @[datapack]
 public def spilled : Spec := build {ns := "task_stack", registerBudget := 6, sliceBudget := 512} (entries "task_stack:result")

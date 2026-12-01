@@ -57,24 +57,24 @@ public def emit {sig : Oria.Command.Signature} {k : Nat} (config : Config) (bank
         exact nonempty
       macroBody config bank path sources #[.macro (.ofCommand command used)])
 
-/-- Plan compiler-generated native syntax with the shared hole and macro machinery.
-An explicit completion value distinguishes an executed false condition from macro parse failure. -/
+/-- Plan a compiler-owned command with its native quota bound. Capture, macro entry,
+and argument preparation are separate structured commands with their own costs. -/
 public def fragment {k : Nat} (config : Config) (bank : Layout k) (path : String)
-    (value : Oria.Command.Fragment (fun _ => Transfer.Source Place))
+    (cost : Nat) (value : Oria.Command.Fragment (fun _ => Transfer.Source Place))
     (capture : Capture := {})
     (completion : Option Int32 := none)
     (temporaries : TemporaryEffect := .unknown) : Except Diagnostic Emitted := do
   let plan ← plan value
   plan.withInvocation
     (fun invocation => do
-      let command := capture.wrap (.native ((invocation.withCost 4).withTemporaries temporaries))
+      let command := capture.wrap (.native ((invocation.withCost cost).withTemporaries temporaries))
       match completion with
       | none => pure ⟨[command], []⟩
       | some result =>
           let helper ← config.function path
           pure ⟨[.function helper], [⟨.plain, ⟨helper, .plain #[command, .returnValue result]⟩⟩]⟩)
     (fun _ nonempty sources invocation complete => do
-      let command := capture.wrap (Command.native ((invocation.withCost 4).withTemporaries temporaries))
+      let command := capture.wrap (Command.native ((invocation.withCost cost).withTemporaries temporaries))
       have used : 0 < command.parameterCount := by
         simpa only [command, Capture.parameterCount_wrap, Command.parameterCount,
           FragmentInvocation.parameterCount_withTemporaries,

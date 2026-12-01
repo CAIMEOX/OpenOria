@@ -127,6 +127,30 @@ public instance {a : Type u} [FromNbt a] : FromNbt (List a) where
 public instance {a : Type u} [FromNbt a] : FromNbt (Array a) where
   fromNbt value := (FromNbt.fromNbt (a := List a) value).map List.toArray
 
+/-- A successful list decoding is a traversal of the actual native elements. -/
+public theorem Decode.list_toOption {a : Type u} [FromNbt a] (vs : Values) (i : Nat) :
+    (Decode.list vs i : Except DecodeError (List a)).toOption =
+      (Decode.values vs).mapM (fun v => (FromNbt.fromNbt (a := a) v).toOption) := by
+  cases vs with
+  | nil => rfl
+  | cons v rest =>
+    simp only [Decode.list, Decode.values, List.mapM_cons, ← Decode.list_toOption rest (i + 1)]
+    cases (FromNbt.fromNbt (a := a) ⟨_, v⟩) <;> cases (Decode.list rest (i + 1) : Except DecodeError (List a)) <;> rfl
+termination_by structural vs
+
+/-- An array view comes from the decoded list elements in native order. -/
+public theorem Decode.array_toOption {a : Type u} [FromNbt a] (raw : Any) :
+    (FromNbt.fromNbt (a := Array a) raw).toOption = match raw with
+      | ⟨.list, .list vs⟩ => ((Decode.values vs).mapM (fun v => (FromNbt.fromNbt (a := a) v).toOption)).map List.toArray
+      | _ => none := by
+  rcases raw with ⟨_, v⟩
+  cases v <;> try rfl
+  case list vs =>
+    change ((Decode.list vs 0 : Except DecodeError (List a)).map List.toArray).toOption =
+      ((values vs).mapM (fun v => (FromNbt.fromNbt (a := a) v).toOption)).map List.toArray
+    rw [← Decode.list_toOption vs 0]
+    cases (Decode.list vs 0 : Except DecodeError (List a)) <;> rfl
+
 public instance {a : Type u} [FromNbt a] : FromNbt (Option a) where
   fromNbt value := (Decode.variant value).bind fun (name, raw) =>
     Decode.within (.key ⟨name⟩) <| match name with

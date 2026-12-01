@@ -100,7 +100,8 @@ A data frame has the shape:
 
 The call sequence is:
 
-1. Create a callee frame when needed and save caller registers.
+1. Append the callee's complete frame literal with one native `data modify … append value`
+   when a frame is needed, and save caller registers.
 2. Write stack parameters, then schedule parallel register-parameter moves.
 3. Invoke the callee.
 4. Restore caller registers, import results, and pop the frame.
@@ -113,8 +114,10 @@ Blocks and macro helpers within one activation do not create separate language f
 Minecraft function/return supplies control return. The NBT stack stores data.
 Entries, callbacks, and root initializers use the same data-call convention.
 
-Resumable task calls store an explicit return continuation in the caller frame and place
-results in the task workspace. Parking copies only live register homes; existing spills
+Resumable task calls save live caller words in the caller frame and publish demanded
+results in the task workspace. A callee with multiple return destinations also receives
+a `return` field in its own frame literal. A unique destination is compiled directly.
+Parking copies only live register homes; existing spills
 remain in their frame. Resume restores those words before entering the continuation.
 Register placement and liveness use the same Machine analyses as synchronous calls.
 See [cooperative tasks](tasks.md) for the tick-to-tick protocol.

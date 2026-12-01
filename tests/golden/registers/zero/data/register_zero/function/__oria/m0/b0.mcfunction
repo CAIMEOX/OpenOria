@@ -1,6 +1,4 @@
-data modify storage register_zero:runtime "stack_draft" set value {"locals":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"saved":[],"result":[]}
-data modify storage register_zero:runtime "stack" append from storage register_zero:runtime "stack_draft"
-data remove storage register_zero:runtime "stack_draft"
+data modify storage register_zero:runtime "stack" append value {"locals":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"saved":[],"result":[]}
 data modify storage register_zero:runtime "stack"[-1]."locals"[19] set value 1
 data modify storage register_zero:runtime "stack"[-1]."locals"[18] set value 2
 data modify storage register_zero:runtime "stack"[-1]."locals"[17] set value 3
@@ -26,18 +24,14 @@ execute store result storage register_zero:runtime "stack"[-2]."locals"[0] int 1
 data remove storage register_zero:runtime "stack"[-1]
 data modify storage register_zero:runtime "macro"."p0" set from storage register_zero:runtime "stack"[-1]."locals"[0]
 function register_zero:__oria/m0/b0/i1/macro with storage register_zero:runtime "macro"
-data modify storage register_zero:runtime "stack_draft" set value {"locals":[0,0,0],"saved":[],"result":[]}
-data modify storage register_zero:runtime "stack" append from storage register_zero:runtime "stack_draft"
-data remove storage register_zero:runtime "stack_draft"
+data modify storage register_zero:runtime "stack" append value {"locals":[0,0,0],"saved":[],"result":[]}
 data modify storage register_zero:runtime "stack"[-1]."locals"[0] set value 4
 function register_zero:__oria/m2/b0
 execute store result storage register_zero:runtime "stack"[-2]."locals"[0] int 1 run scoreboard players get #ret0 register_zero.oria
 data remove storage register_zero:runtime "stack"[-1]
 data modify storage register_zero:runtime "macro"."p0" set from storage register_zero:runtime "stack"[-1]."locals"[0]
 function register_zero:__oria/m0/b0/i3/macro with storage register_zero:runtime "macro"
-data modify storage register_zero:runtime "stack_draft" set value {"locals":[0,0],"saved":[],"result":[]}
-data modify storage register_zero:runtime "stack" append from storage register_zero:runtime "stack_draft"
-data remove storage register_zero:runtime "stack_draft"
+data modify storage register_zero:runtime "stack" append value {"locals":[0,0],"saved":[],"result":[]}
 data modify storage register_zero:runtime "stack"[-1]."locals"[0] set value 4
 function register_zero:__oria/m4/b0
 execute store result storage register_zero:runtime "stack"[-2]."locals"[0] int 1 run scoreboard players get #ret0 register_zero.oria

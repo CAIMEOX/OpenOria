@@ -12,7 +12,10 @@ public def fail {A : Type} {a : ObjTy} {r : Region} [Object A a] : Prog .failure
 /-- Recover from failure in the body. Handler failure propagates to the enclosing scope. -/
 public def catchFailure {g h : Grade} {A : Type} {a : ObjTy} {r : Region} [Object A a]
     (body : Prog g A r) (handler : Prog h A r) : Prog (g.handled.seq h) A r :=
-  private_decl% makeProg (IR.Tree.Tree.catching <$> body.quote <*> handler.quote)
+  private_decl% makeProg (do
+    let body ← body.quote
+    let handler ← handler.quote
+    Pure.pure (IR.Tree.Tree.catching body handler))
 
 /-- Transform a normal result; failure and earlier effects are preserved. -/
 public def map {g : Grade} {A B : Type} {a b : ObjTy} {r q : Region}
@@ -21,8 +24,8 @@ public def map {g : Grade} {A B : Type} {a b : ObjTy} {r q : Region}
 
 /-- Execute once, ignore recoverable failure, and discard the normal result. -/
 public def ignore {g : Grade} {A : Type} {a : ObjTy} {r : Region} [Object A a]
-    (p : Prog g A r) : Prog g.handled Unit := by
-  simpa using catchFailure p.discard (pure Val.unit)
+    (p : Prog g A r) : Prog g.handled Unit :=
+  Grade.seq_pure g.handled ▸ catchFailure p.discard (pure Val.unit)
 
 /-- Recover with a normal fallback value. -/
 public def getD {g : Grade} {A : Type} {a : ObjTy} {r : Region} [Object A a]
@@ -36,8 +39,9 @@ public def orElse {g h : Grade} {A : Type} {a : ObjTy} {r : Region} [Object A a]
 
 /-- Capture completion as ordinary object data. Earlier effects remain observable. -/
 public def attempt {g : Grade} {A : Type} {a : ObjTy} {r : Region} [Object A a]
-    (p : Prog g A r) : Prog g.handled (Option A) := by
-  simpa using catchFailure (bind p (fun v => Oria.Option.some (v : Val A))) Oria.Option.none
+    (p : Prog g A r) : Prog g.handled (Option A) :=
+  (by simp : (g.seq .pure).handled.seq .pure = g.handled) ▸
+    catchFailure (bind p (fun v => Oria.Option.some (v : Val A))) Oria.Option.none
 
 /-- Observe whether the computation completes normally, without retaining its payload. -/
 public def isSuccess {g : Grade} {A : Type} {a : ObjTy} {r : Region} [Object A a]

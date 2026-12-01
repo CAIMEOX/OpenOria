@@ -106,9 +106,7 @@ scoreboard players set #r1 execute.oria 0
 scoreboard players set #r0 execute.oria 0
 execute store success score #r1 execute.oria run execute store result score #r0 execute.oria run scoreboard players get #seed execute.oria
 execute unless score #r1 execute.oria matches 1 run return run function execute:__oria/m1/b2
-data modify storage execute:runtime "stack_draft" set value {"locals":[0],"saved":[0],"result":[]}
-data modify storage execute:runtime "stack" append from storage execute:runtime "stack_draft"
-data remove storage execute:runtime "stack_draft"
+data modify storage execute:runtime "stack" append value {"locals":[0],"saved":[0],"result":[]}
 execute store result storage execute:runtime "stack"[-1]."locals"[0] int 1 run scoreboard players get #r0 execute.oria
 execute store result storage execute:runtime "stack"[-1]."saved"[0] int 1 run scoreboard players get #r0 execute.oria
 execute store result score @s execute.result as @e[type=minecraft:marker,tag=oria_execute] store success score @s execute.success store result score @s execute.result run function execute:__oria/m9/b1/i0/body
@@ -119,9 +117,7 @@ function execute:__oria/m9/b1/i1/macro with storage execute:runtime "macro"
 return 0
 
 data/execute/function/__oria/m9/b1/i0/body.mcfunction
-data modify storage execute:runtime "stack_draft" set value {"locals":[0],"saved":[],"result":[]}
-data modify storage execute:runtime "stack" append from storage execute:runtime "stack_draft"
-data remove storage execute:runtime "stack_draft"
+data modify storage execute:runtime "stack" append value {"locals":[0],"saved":[],"result":[]}
 execute store result score #r0 execute.oria run data get storage execute:runtime "stack"[-2]."locals"[0]
 function execute:__oria/m10/b0
 scoreboard players operation #s2 execute.oria = #ret0 execute.oria

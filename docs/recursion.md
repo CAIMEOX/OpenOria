@@ -50,16 +50,19 @@ Ordinary recursion uses the data-call protocol: spill slots and required caller 
 are preserved in activation frames, while internal calls share the entry's arena.
 
 Machine optimization turns a self call immediately returning the complete unchanged
-result tuple into an entry backedge. The edge uses parallel argument transfer and keeps
-the current activation frame. Cross-function tail calls use the ordinary call protocol.
+result tuple into an entry backedge. It applies this rule again after constants,
+predicates and dead results have been simplified: forwarding a fallible call's flag
+can become visible only then. Register allocation sees the final backedge and schedules
+parallel argument transfers within the current activation. Cross-function tail calls
+use the ordinary call protocol.
 
 Recursion may diverge. A pure grade describes effects, not termination.
 Unused-result calls retain their execution position. Minecraft execution limits still apply.
 
 Cooperative tasks can place `Task.checkpoint` in a recursive body and register the outer
 Unit computation with `Datapack.task`. Safe boundaries break executing cycles for cost
-analysis. Optimized self-tail backedges retain their frame; other resumable calls store an
-explicit return continuation. See [cooperative tasks](tasks.md).
+analysis. Resumable returns select from the callee's statically known continuations.
+See [cooperative tasks](tasks.md).
 
 ## Acceptance
 

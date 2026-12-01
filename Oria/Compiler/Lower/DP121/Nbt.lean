@@ -111,18 +111,18 @@ private def read {as : List ObjTy} {k : Nat} (config : Config) (bank : Layout k)
     | .reference _ path => mode == .one && path.check == .available
     | _ => false
   if !available then
-    emitted := append emitted (checked flag (← Command.fragment config bank (name ++ "/check") query))
+    emitted := append emitted (checked flag (← Command.fragment config bank (name ++ "/check") 1 query))
   if mode == .all then
     match path with
     | none => emitted := append emitted ⟨[.scoreboard (.set count 1)], []⟩
     | some _ =>
         let query := .spaced [tokens ["execute", "if", "data"], selected]
-        let probe ← Command.fragment config bank (name ++ "/count") query
+        let probe ← Command.fragment config bank (name ++ "/count") 2 query
           { result := some count } (some 1)
         emitted := append emitted (checked flag probe)
   let operation := if mode == .one then tokens ["set", "from"] else tokens ["append", "from"]
   let copy := .spaced [tokens ["data", "modify"], atStorage output, operation, selected]
-  let copy := checked flag (← Command.fragment config bank (name ++ "/copy") copy)
+  let copy := checked flag (← Command.fragment config bank (name ++ "/copy") 1 copy)
   let copy := if mode == .all then
       { copy with commands := copy.commands.map (.when .positive (.matches count (.atLeast 1))) }
     else copy
@@ -196,7 +196,7 @@ public def emit {as : List ObjTy} {a : ObjTy} {k : Nat} (config : Config) (bank 
   | .inspectRef root suffix numeric, values =>
       let (address, selected) ← address config bank 0 values root suffix
       let query := .spaced ([tokens ["data", "get"], selected] ++ if numeric then [.i32 1] else [])
-      let command ← Command.fragment config bank name query (temporaries := .preserves)
+      let command ← Command.fragment config bank name 1 query (temporaries := .preserves)
       Command.capture bank out (append address command)
   | .inspectValue root suffix numeric, values =>
       let pointer := root.lookup values
@@ -208,7 +208,7 @@ public def emit {as : List ObjTy} {a : ObjTy} {k : Nat} (config : Config) (bank 
         let tag := if persistent then "persistent" else "ephemeral"
         let (address, selected) ← refPath config bank 0 pointer (resolve values suffix) persistent
         let query := .spaced ([tokens ["data", "get"], selected] ++ if numeric then [.i32 1] else [])
-        let command ← Command.fragment config bank (name ++ "/" ++ tag ++ "/query") query
+        let command ← Command.fragment config bank (name ++ "/" ++ tag ++ "/query") 1 query
         let last :: rest := command.commands.reverse | throw (.unsupportedMachineLowering .anonymous)
         let f ← config.function (name ++ "/" ++ tag)
         functions := functions ++ [⟨.plain, ⟨f, .plain
@@ -225,13 +225,13 @@ public def emit {as : List ObjTy} {a : ObjTy} {k : Nat} (config : Config) (bank 
       let (address, selected) ← address config bank 0 values root suffix
       let value ← setValue (value.map (fun x => x.lookup values))
       let operation := if isAppend then tokens ["append"] else tokens ["set"]
-      let emitted ← Command.fragment config bank name
+      let emitted ← Command.fragment config bank name 1
         (.spaced [tokens ["data", "modify"], selected, operation, value.map Empty.elim])
         (temporaries := .preserves)
       Command.captureAfter bank #v[out[0]'(by simp [IR.Nbt.Op.width]), none] (append address emitted)
   | .clearRef root suffix, values =>
       let (address, selected) ← address config bank 0 values root suffix
-      let emitted ← Command.fragment config bank name
+      let emitted ← Command.fragment config bank name 1
         (.spaced [tokens ["data", "modify"], selected, tokens ["set", "value"], .nbt (nbt% [])])
         (temporaries := .preserves)
       Command.captureAfter bank #v[out[0]'(by simp [IR.Nbt.Op.width]), none] (append address emitted)
@@ -239,7 +239,7 @@ public def emit {as : List ObjTy} {a : ObjTy} {k : Nat} (config : Config) (bank 
       let (dstAddress, target) ← address config bank 0 values dst p
       let (srcAddress, source) ← address config bank 1 values src q
       let operation := if isAppend then tokens ["append", "from"] else tokens ["set", "from"]
-      let write ← Command.fragment config bank name
+      let write ← Command.fragment config bank name 1
         (.spaced [tokens ["data", "modify"], target, operation, source])
         (temporaries := .preserves)
       Command.captureAfter bank #v[out[0]'(by simp [IR.Nbt.Op.width]), none]
@@ -247,7 +247,7 @@ public def emit {as : List ObjTy} {a : ObjTy} {k : Nat} (config : Config) (bank 
   | .exportRef root suffix target dest, values =>
       let (address, source) ← address config bank 0 values root suffix
       let target := .spaced [resolve values target, resolve values dest]
-      let write ← Command.fragment config bank name
+      let write ← Command.fragment config bank name 1
         (.spaced [tokens ["data", "modify"], target, tokens ["set", "from"], source])
       Command.captureAfter bank #v[out[0]'(by simp [IR.Nbt.Op.width]), none] (append address write)
   | .forget, .cons value .nil =>
@@ -281,14 +281,14 @@ public def emit {as : List ObjTy} {a : ObjTy} {k : Nat} (config : Config) (bank 
       let input := location storage "nbt_input"
       let before ← Memory.project config bank (name ++ "/input") value
         [([.key ⟨"value"⟩], .storage input)] .either
-      let command ← Command.fragment config bank (name ++ "/number")
+      let command ← Command.fragment config bank (name ++ "/number") 1
         (.spaced [tokens ["data", "get"], atStorage input, .i32 1])
       Command.capture bank out (append before command)
   | .write target path pointer, values =>
       let input := location storage "nbt_input"
       let load ← Memory.project config bank (name ++ "/input") (pointer.lookup values)
         [([.key ⟨"value"⟩], .storage input)] .either
-      let command ← Command.fragment config bank (name ++ "/write")
+      let command ← Command.fragment config bank (name ++ "/write") 1
         (.spaced [tokens ["data", "modify"], resolve values target, resolve values path,
           tokens ["set", "from"], atStorage input])
       Command.capture bank out (append load command)

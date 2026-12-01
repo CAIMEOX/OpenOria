@@ -216,7 +216,7 @@ run_cmd comparePipelines ``twoGrades ``twoGradesExplicit [
 ]
 
 run_cmd
-  let dynamic ← elaborate ``dynamicTailIf
+  let _dynamic ← elaborate ``dynamicTailIf
   let host ← elaborate ``hostBoolIf
   let expected :=
     "fn (%0 : I32, %1 : I32) -> I32 !{req=0, eff=0} {\n  return %0\n}"

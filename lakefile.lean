@@ -16,13 +16,17 @@ lean_exe «oria-export» where
   root := `tools.Datapack
   supportInterpreter := true
 
-/-- Export the datapacks declared by this module into its package's build directory. -/
-module_facet datapack (mod) : FilePath := do
+private def datapackJob (mod : Lake.Module) (zip : Bool) : FetchM (Job FilePath) := do
   let tool ← «oria-export».fetch
   let source ← mod.leanArts.fetch
-  let destination := mod.pkg.buildDir / "datapacks" / mod.name.toString
+  let destination := mod.pkg.buildDir / (if zip then "datapack-zips" else "datapacks") / mod.name.toString
   let inventory := destination / "manifest.json"
   tool.bindM fun exe => source.mapM fun _ => do
+    let mut args := #[mod.name.toString, destination.toString]
+    if zip then
+      let mode := (← IO.getEnv "ORIA_ZIP_COMPRESSION").getD "deflate"
+      addPureTrace mode "ZIP compression"
+      args := args.push "--zip"
     let paths : Array FilePath ← if ← inventory.pathExists then do
       IO.ofExcept (Json.parse (← IO.FS.readFile inventory) >>= fromJson?)
     else pure #[]
@@ -31,10 +35,16 @@ module_facet datapack (mod) : FilePath := do
     buildUnlessUpToDate witness (← getTrace) (inventory.addExtension "trace") do
       proc {
         cmd := exe.toString
-        args := #[mod.name.toString, destination.toString]
+        args
         env := ← getAugmentedEnv }
     addTrace (← computeTrace inventory)
     return destination
+
+/-- Export the datapacks declared by this module into its package's build directory. -/
+module_facet datapack (mod) : FilePath := datapackJob mod false
+
+/-- Produce one installable ZIP per declaration, directly from checked artifacts. -/
+module_facet datapackZip (mod) : FilePath := datapackJob mod true
 
 /-- Export each module's own datapack declarations, following the library's module selection. -/
 library_facet datapack (lib) : Array FilePath := do
@@ -44,6 +54,14 @@ library_facet datapack (lib) : Array FilePath := do
 /-- Export the datapacks in the package's Lean libraries. -/
 package_facet datapack (pkg) : Array FilePath := do
   let jobs ← pkg.leanLibs.mapM (fetch <| ·.facet `datapack)
+  return (Job.collectArray jobs).map (·.flatten)
+
+library_facet datapackZip (lib) : Array FilePath := do
+  let modules ← (← lib.modules.fetch).await
+  pure <| Job.collectArray <| ← modules.mapM (fetch <| ·.facet `datapackZip)
+
+package_facet datapackZip (pkg) : Array FilePath := do
+  let jobs ← pkg.leanLibs.mapM (fetch <| ·.facet `datapackZip)
   return (Job.collectArray jobs).map (·.flatten)
 
 lean_exe «oria-teleport» where root := `examples.Teleport

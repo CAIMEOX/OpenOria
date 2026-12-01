@@ -38,9 +38,15 @@ contain suspension. The current cost model diagnoses Execute traversal as an unk
 
 Resumable function entries, explicit checkpoints, and continuations after resumable calls
 are safe boundaries. Ordinary operations complete before crossing a boundary. Calls without
-actual suspension retain the synchronous calling convention. Resumable calls store their
-return continuation and caller values in an explicit frame, including recursive calls.
-Normal returns and recoverable failures follow the original continuation and handler.
+actual suspension retain the synchronous calling convention. For a resumable callee,
+the compiler collects its surviving call sites and, if it is also a task entry, its
+top-level completion. A single destination is a direct return. With multiple
+destinations, the call site appends a frame containing its return label; submission
+uses label zero for completion. The callee reads this label before popping its frame.
+Small sets use direct comparisons and larger sets use a balanced tree for that callee.
+The landing imports demanded results, including the failure bit, and restores its
+caller's saved words. A non-tail recursive call has a distinct frame; an optimized
+self-tail backedge retains the current activation and its return destination.
 
 The task workspace uses `<namespace>.task:runtime`. It contains an invocation arena and an
 explicit stack. That arena belongs to the entire logical task and stays resident while parked.
@@ -66,17 +72,24 @@ operation in a synchronous helper when it must finish within one tick.
 
 ## Fuel and cost bounds
 
-The compiler calculates a bound for each yield-free region after physical operation emission.
-The model counts function entries, execute wrappers, stores, macro bodies, and native commands.
-Sequential costs add; returning conditional paths take the maximum. Calls to the next budget
-gate end the region. A cycle without such a boundary or an unmodelled native operation produces
-`unboundedTaskRegion`.
+The compiler retains the entry and parking function of each yield-free region as typed
+references. Sharing, tail-path layout and macro argument reuse optimize their bodies before
+[metering](../Oria/Compiler/Lower/DP121/Metering.lean) inserts the admission checks. A jump
+back to the same entry starts another region. A cycle without a checkpoint or an unknown
+native operation reachable within a region produces `unboundedTaskRegion`.
+
+The DP121 bound counts function entries, conditions, stores and the executed native commands,
+including those in macro bodies. A plain return changes the Minecraft frame; `return run`
+charges its continuation. Sequential costs add and a returning conditional takes the more
+expensive path. This is a worst-case quota for a region; a particular input can exit early.
 
 Native declarations carry an optional `Command.Ref.cost`, copied to their catalog declaration.
 This is the library's semantic upper bound on the native command, excluding compiler-generated
 wrappers. Standard bounds cover scoreboard get/set/operation and add/remove, and native
 Data get, scaled get, merge, remove, and modify operations.
-Compiler-owned NBT fragments carry their own bound. External commands default to unknown.
+Compiler-owned `data get` and `data modify` fragments carry a one-unit native bound.
+Their capture wrappers, macro calls and argument preparation are accounted for separately.
+External commands default to unknown.
 The cost contract assumes these declared bounds hold for the pinned server semantics.
 Bounds concern the command quota, not wall-clock tick time.
 
@@ -89,8 +102,9 @@ quota completes with the budget-error status instead of repeatedly parking the s
 Submission and error cleanup have small startup costs that the server quota must also admit.
 The task fuel covers its scheduled callback; it does not reserve commands in an external caller.
 
-The invariant is `actualRemaining >= fuel + R`. `TaskBudget` proves the arithmetic reservation
-steps. The physical cost model is checked against Minecraft 26.3 by native acceptance tests;
+The invariant is `actualRemaining >= fuel + R`. [TaskBudget](../Oria/Proofs/TaskBudget.lean)
+proves the reservation steps and composes the bounds for an entire callback.
+The physical cost model is checked against Minecraft 26.3 by native acceptance tests;
 semantic preservation of the complete coroutine lowering is not yet proved.
 
 ## Generated runtime and verification
@@ -101,16 +115,19 @@ retains asynchronous submission even for a body that fits in one region.
 
 The VM objective exposes diagnostic scores `#task.phase` (0 idle, 1 queued, 2 running),
 `#task.status` (0 reset, 1 active, 2 completed, 3 failed, 4 insufficient budget, 5 cancelled),
-`#task.slices`, and `#task.parks`. These scores belong to the compiler's reserved runtime.
+`#task.slices`, and `#task.parks`. After a callback, `#task.credit - #task.fuel` is the
+sum of its admitted region charges, excluding bootstrap and parking reserves. These scores
+belong to the compiler's reserved runtime.
 `#phase` records exclusive execution: 0 idle, 1 ordinary entry, 2 task slice, 3 collection,
 and 4 initialization.
 
-`scripts/rps-test --tasks` runs both the default register budget and all-spill variant under a
-512-command server quota. It checks non-tail recursion, tail backedges, multiword returns,
+`scripts/rps-test --tasks` runs the register and all-spill variants with server limits of
+200 and 240 respectively. It checks non-tail recursion, tail backedges, multiword returns,
 saved caller values, arena references,
 ordinary-entry interference, exact effect counts, Failure recovery, busy submission, collection
 exclusion, atomic background entries, and a server quota that cannot admit a region.
-It also checks cancellation, ownership of the cancellation path, and submission after cancellation.
+It also checks completion and failure for a function used both as a task root and
+at two distinct call sites, cancellation ownership, and submission after cancellation.
 
 [NBT merge sort](merge-sort.md) exercises typed native operations over two arena lists;
 `scripts/rps-test --merge-sort` verifies full sorted outputs and task lifecycle.

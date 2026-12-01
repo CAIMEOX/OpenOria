@@ -34,7 +34,7 @@ private def base {m : Mode} : DataPath m → StoragePath
 
 private def preservesData {m : Mode} (storage : ResourceId) : DataCommand m → Bool
   | .get _ => true
-  | .setValue p _ | .setFrom p _ | .appendFrom p _ | .remove p => !temporary storage (base p)
+  | .setValue p _ | .setFrom p _ | .appendValue p _ | .appendFrom p _ | .remove p => !temporary storage (base p)
 
 private def preserves {m : Mode} (storage : ResourceId) (known : Known) : Command m → Bool
   | .scoreboard (.get _) => true
@@ -55,13 +55,14 @@ private def preservesBody {k : FunctionKind} (storage : ResourceId) (known : Kno
       | .static command => preserves storage known command
       | .macro line => preserves storage known line.command
 
-private def summaries (storage : ResourceId) (definitions : Array Definition) : Known := Id.run do
+private def summaries (storage : ResourceId) (definitions : Array Definition) (opaqueCalls : Known) : Known := Id.run do
   let mut known : Known := {}
   let mut changed := true
   while changed do
     let old := known.size
     for ⟨_, d⟩ in definitions do
-      if preservesBody storage known d.body then known := known.insert d.ref.id.render
+      if !opaqueCalls.contains d.ref.id.render && preservesBody storage known d.body then
+        known := known.insert d.ref.id.render
     changed := old != known.size
   return known
 
@@ -85,7 +86,8 @@ private def touch (storage : ResourceId) (known : Known) (cache : Cache) : Comma
   | .scoreboard (.objectiveAdd _) => []
   | .data (.get _) => cache
   | .data (.setValue (.static p) _) | .data (.setFrom (.static p) _) |
-      .data (.appendFrom (.static p) _) | .data (.remove (.static p)) => write storage p cache
+      .data (.appendValue (.static p) _) | .data (.appendFrom (.static p) _) |
+      .data (.remove (.static p)) => write storage p cache
   | .when _ _ (.returnRun _) | .when _ _ (.returnValue _) | .when _ _ .returnFail => cache
   | .when _ _ inner | .returnRun inner => touch storage known cache inner
   | .store _ (.score target) inner => score target (touch storage known cache inner)
@@ -121,9 +123,10 @@ private def rewrite (storage : ResourceId) (known : Known) (commands : Array (Co
 native temporary effects; unknown calls, source writes, stack changes, and macro overwrites
 invalidate facts. Capture destinations remain ordinary writes, including on failure. -/
 public def run (storage : ResourceId)
-    (definitions : Array ((kind : FunctionKind) × FunctionDef kind)) :
+    (definitions : Array ((kind : FunctionKind) × FunctionDef kind))
+    (opaqueCalls : Std.HashSet String := {}) :
     Array ((kind : FunctionKind) × FunctionDef kind) :=
-  let known := summaries storage definitions
+  let known := summaries storage definitions opaqueCalls
   definitions.map fun ⟨kind, d⟩ =>
     match kind, d.body with
     | .plain, .plain commands => ⟨.plain, {d with body := .plain (rewrite storage known commands)}⟩

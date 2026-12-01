@@ -5,9 +5,12 @@ public import Oria.IR.Common.Schema
 public import Lean.Elab.Deriving.Basic
 public import Lean.Elab.Deriving.Util
 public import Lean.EnvExtension
+import Lean.Meta.Tactic.Simp.Attr
 import Oria.Meta.Quote
 import Qq.Macro
 import Qq.Typ
+import Oria.Verification
+meta import all Oria.Verification
 meta import all Oria.Language.Builder
 meta import all Oria.Language.Object.Type
 namespace Oria.ObjectRegistry
@@ -395,6 +398,20 @@ private def objectTypeExpr
     (source : Expr) (code : Expr) : Expr :=
   mkApp2 (mkConst ``Object) source code
 
+private def semanticEquation (name : Name) (params : Array Expr) (proof : Expr)
+    (rhs : Option Expr := none) : MetaM (Expr × Expr) := do
+  let eq ← inferType proof
+  let_expr Eq ty lhs old := eq | throwError "invalid object semantics equation"
+  let lhs := mkAppN lhs.getAppFn (lhs.getAppArgs.pop.push (mkAppN (mkConst name) params))
+  let type ← mkForallFVars params (mkApp3 eq.getAppFn ty lhs (rhs.getD old))
+  pure (type, ← mkLambdaFVars params proof)
+
+private def installEquation (name : Name) (type value : Expr) : CommandElabM Unit := do
+  liftCoreM <| withExporting do
+    addDecl (.thmDecl {name, levelParams := [], type, value})
+    addDocStringCore name "Logical observation of the same object constructor or projection used by compilation."
+  liftTermElabM <| addSimpTheorem simpExtension name true false .global 1000
+
 private def addObjectInstance (summary : Summary) : CommandElabM Unit := do
   let names := generatedNames summary.typeName
   let (type, value) ← liftTermElabM <|
@@ -421,7 +438,7 @@ private def addObjectInstance (summary : Summary) : CommandElabM Unit := do
 private def addConstructor
     (summary : Summary) (constructor : Constructor) : CommandElabM Unit := do
   let name := constructorBuilderName summary.typeName constructor.name
-  let (type, value) ← liftTermElabM <|
+  let (type, value, specType, specProof) ← liftTermElabM <|
     withObjectParams summary.params.toList fun sources codes _ allParams => do
       let source := mkAppN (mkConst summary.typeName) sources
       let owner := mkApp2 (mkConst ``TypeId.mk) (toExpr summary.typeName) (listExpr codes)
@@ -430,8 +447,8 @@ private def addConstructor
       let rec addFields
           (fields : List Field)
           (values codes' all : Array Expr)
-          (k : Array Expr → Array Expr → Array Expr → TermElabM (Expr × Expr)) :
-          TermElabM (Expr × Expr) := do
+          (k : Array Expr → Array Expr → Array Expr → TermElabM (Expr × Expr × Expr × Expr)) :
+          TermElabM (Expr × Expr × Expr × Expr) := do
         match fields with
         | [] => k values codes' all
         | field :: rest =>
@@ -472,7 +489,25 @@ private def addConstructor
         let all := all
         let type ← mkForallFVars all resultType
         let value ← mkLambdaFVars all body
-        pure (type, value)
+        withoutExporting <| withLocalDeclD `σ q(Type) fun σ => do
+          have σ : Q(Type) := σ
+          withLocalDeclD `model q(Verification.Model $σ) fun m =>
+            withLocalDeclD `ctx q(Verification.Context $σ) fun ctx => do
+              let proof ← mkAppOptM ``Verification.denote_constructor
+                #[σ, source, code, fieldCodesExpr, object, m, ctx, ctorQ, args]
+              let family := q(fun a : ObjTy => Option (Verification.Value a))
+              let mut observations := mkAppN (mkConst ``Args.nil [Level.zero, Level.zero])
+                #[mkConst ``ObjTy, family]
+              for (v, ty) in (values.zip fieldCodes).reverse do
+                observations ← mkAppOptM ``Args.cons
+                  #[mkConst ``ObjTy, family, ty, none, ← mkAppM ``Verification.observe #[ctx, v], observations]
+              let rhs ← mkAppOptM ``Verification.constructorAction #[σ, code, fieldCodesExpr, ctorQ, observations]
+              let (specType, specProof) ← semanticEquation name all proof (some rhs)
+              -- Bind the model and scope outside the source telescope. The telescope's
+              -- application in the equation still contains only source parameters.
+              let specType ← mkForallFVars #[σ, m, ctx] specType
+              let specProof ← mkLambdaFVars #[σ, m, ctx] specProof
+              pure (type, value, specType, specProof)
   liftCoreM <| withExporting do
     addAndCompile (.defnDecl {
       name
@@ -482,6 +517,7 @@ private def addConstructor
       hints := .regular 1
       safety := .safe
     }) (logCompileErrors := true)
+  installEquation (name ++ `denote) specType specProof
 
 private def addProjections (summary : Summary) : CommandElabM Unit := do
   let some info := getStructureInfo? (← getEnv) summary.typeName | return
@@ -490,7 +526,7 @@ private def addProjections (summary : Summary) : CommandElabM Unit := do
     let fieldName := info.fieldNames[i]!
     let some field := constructor.fields[i]? | throwError "record field metadata does not match its constructor"
     let name := projectionName summary.typeName fieldName
-    let (type, value) ← liftTermElabM <|
+    let (type, value, specType, specProof) ← liftTermElabM <|
       withObjectParams summary.params.toList fun sources codes _ allParams => do
         let source := mkAppN (mkConst summary.typeName) sources
         have owner : Q(TypeId) :=
@@ -518,11 +554,20 @@ private def addProjections (summary : Summary) : CommandElabM Unit := do
             let body := mkAppN (mkConst ``makeVal) #[fieldSource, r, fieldCode, fieldObject, expression]
             let type ← mkForallFVars (allParams.push r |>.push v) result
             let value ← mkLambdaFVars (allParams.push r |>.push v) body
-            pure (type, value)
+            withoutExporting <| withLocalDeclD `σ q(Type) fun σ => do
+              have σ : Q(Type) := σ
+              withLocalDeclD `ctx q(Verification.Context $σ) fun ctx => do
+                let proof ← mkAppOptM ``Verification.observe_project
+                  #[σ, source, fieldSource, owner, fields, r, object, index, fieldObject, ctx, reference, v]
+                let (specType, specProof) ← semanticEquation name (allParams.push r |>.push v) proof
+                let specType ← mkForallFVars #[σ, ctx] specType
+                let specProof ← mkLambdaFVars #[σ, ctx] specProof
+                pure (type, value, specType, specProof)
     liftCoreM <| withExporting do
       addAndCompile (.defnDecl {
         name, levelParams := [], type, value, hints := .regular 1, safety := .safe
       }) (logCompileErrors := true)
+    installEquation (name ++ `observe) specType specProof
     let some field := getFieldInfo? (← getEnv) summary.typeName fieldName | return
     modifyEnv fun env =>
       match ObjectRegistry.find? env summary.typeName with

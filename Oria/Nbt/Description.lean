@@ -89,14 +89,31 @@ public class Repr (a : Type) extends ToNbt a, FromNbt a where
   schema : Schema
   roundTrip (v : a) : fromNbt (toNbt v) = Except.ok v
 
-/-- A field selector retains its source/target types and the host projection equation.
-Its constructor is confined to the deriving implementation. -/
+/-- A derived record field and its laws for reading and updating a decoded native record. -/
 public structure Field (a b : Type) [Repr a] [Repr b] where
   private mk ::
+  /-- The field's native compound key. -/
   key : Key
+  /-- The corresponding host projection. -/
   get : a → b
-  projection (v : a) :
-    Decode.record (ToNbt.toNbt v) >>= (fun fs => Decode.field fs key.text) = .ok (get v)
+  /-- Rebuild the host record with a replacement for this field. -/
+  set : a → b → a
+  /-- Replacing the field with its current value leaves the record unchanged. -/
+  set_get (v : a) : set v (get v) = v
+  /-- The updated field reads back the supplied value. -/
+  get_set (v : a) (w : b) : get (set v w) = w
+  /-- A later replacement of this field determines its value. -/
+  set_set (v : a) (w z : b) : set (set v w) z = set v z
+  /-- A successfully decoded owner supplies the actual field's decoded value. -/
+  read (raw : Any) (v : a) (ok : FromNbt.fromNbt raw = .ok v) :
+    ∃ fs, Decode.record raw = .ok fs ∧ Decode.field fs key.text = .ok (get v)
+  /-- A native update with the corresponding field lookup semantics decodes to the
+  host update, including when the owner contains additional native fields. -/
+  write (raw raw' value : Any) (v : a) (w : b) (fs fs' : Std.HashMap String Any)
+    (before : Decode.record raw = .ok fs) (after : Decode.record raw' = .ok fs')
+    (replaced : ∀ k, fs'[k]? = if k = key.text then some value else fs[k]?)
+    (view : FromNbt.fromNbt raw = .ok v) (word : FromNbt.fromNbt value = .ok w) :
+    FromNbt.fromNbt raw' = .ok (set v w)
 
 /-- An owned mutable native document. Object code carries a handle; native contents stay
 in the invocation arena. Construction and mutation use typed NBT operations. -/
@@ -112,7 +129,7 @@ namespace Access
 
 public def root {i a : Type} [Repr a] : Access i a a := private_decl% ⟨Sealed.mk []⟩
 
-public opaque field {i a b : Type} [Repr a] [Repr b] (f : Field a b) : Access i a b :=
+public def field {i a b : Type} [Repr a] [Repr b] (f : Field a b) : Access i a b :=
   private_decl% ⟨Sealed.mk [.key f.key]⟩
 
 public def «then» {i a b c : Type} [Repr a] [Repr b] [Repr c]
@@ -120,7 +137,7 @@ public def «then» {i a b c : Type} [Repr a] [Repr b] [Repr c]
   private_decl% ⟨Sealed.mk (p.segments.get ++ q.segments.get)⟩
 
 set_option backward.privateInPublic true in
-@[noinline] private opaque raw {i a b : Type} [Repr a] [Repr b]
+@[noinline] private def raw {i a b : Type} [Repr a] [Repr b]
     (p : Access i a b) : List (PathSegment i) :=
   p.segments.get
 
@@ -133,6 +150,12 @@ public instance : Repr Int8 := private_decl% ⟨.atom .byte, from_to_int8⟩
 public instance : Repr Int16 := private_decl% ⟨.atom .short, from_to_int16⟩
 
 public instance : Repr Int32 := private_decl% ⟨.atom .int, from_to_int32⟩
+
+/-- The integer view accepts precisely an IntTag. -/
+public theorem Repr.int32_decode (raw : Any) :
+    (@FromNbt.fromNbt Int32 Repr.toFromNbt raw).toOption = match raw with
+      | ⟨.int, .int n⟩ => some n
+      | _ => none := private_decl% (by obtain ⟨_, v⟩ := raw; cases v <;> rfl)
 
 public instance : Repr Int64 := private_decl% ⟨.atom .long, from_to_int64⟩
 
@@ -149,6 +172,13 @@ public instance : Repr Unit := private_decl% ⟨.record [], from_to_unit⟩
 public instance {a : Type} [r : Repr a] : Repr (Array a) :=
   private_decl% ⟨.list r.schema, from_to_array r.roundTrip⟩
 
+/-- The array codec of typed storage reads native elements in their original order. -/
+public theorem Repr.array_decode {a : Type} [Repr a] (raw : Any) :
+    (@FromNbt.fromNbt (Array a) Repr.toFromNbt raw).toOption = match raw with
+      | ⟨.list, .list vs⟩ => ((Decode.values vs).mapM
+          (fun v => (@FromNbt.fromNbt a Repr.toFromNbt v).toOption)).map List.toArray
+      | _ => none := private_decl% Decode.array_toOption raw
+
 public instance {a : Type} [r : Repr a] : Repr (List a) :=
   private_decl% ⟨.list r.schema, from_to_list r.roundTrip⟩
 
@@ -158,6 +188,18 @@ public instance {a : Type} [r : Repr a] : Repr (Option a) := private_decl%
 public def Access.at {i a b : Type} [Repr a] [Repr b]
     (p : Access i a (Array b)) (index : i) : Access i a b :=
   private_decl% ⟨Sealed.mk (p.segments.get ++ [.index index])⟩
+
+@[simp] private theorem Access.raw_root {i a : Type} [Repr a] : (root : Access i a a).raw = [] :=
+  Sealed.get_mk _
+
+@[simp] private theorem Access.raw_field {i a b : Type} [Repr a] [Repr b] (f : Field a b) :
+    (field f : Access i a b).raw = [.key f.key] := Sealed.get_mk _
+
+@[simp] private theorem Access.raw_then {i a b c : Type} [Repr a] [Repr b] [Repr c]
+    (p : Access i a b) (q : Access i b c) : (p.then q).raw = p.raw ++ q.raw := Sealed.get_mk _
+
+@[simp] private theorem Access.raw_at {i a b : Type} [Repr a] [Repr b] (p : Access i a (Array b)) (j : i) :
+    (p.at j).raw = p.raw ++ [.index j] := Sealed.get_mk _
 
 public instance {i a b : Type} [Repr a] [Repr b] : Coe (Field a b) (Access i a b) :=
   ⟨Access.field⟩

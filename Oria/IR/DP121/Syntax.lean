@@ -82,12 +82,13 @@ public instance {mode : Mode} : Coe StoragePath (DataPath mode) := ⟨DataPath.s
 public inductive DataCommand (mode : Mode := .plain) where
   | setValue {tag : Nbt.Tag} : DataPath mode → Nbt.Value tag → DataCommand mode
   | setFrom : DataPath mode → DataPath mode → DataCommand mode
+  | appendValue {tag : Nbt.Tag} : DataPath mode → Nbt.Value tag → DataCommand mode
   | appendFrom : DataPath mode → DataPath mode → DataCommand mode
   | remove : DataPath mode → DataCommand mode
   | get : DataPath mode → DataCommand mode
 
 @[expose] public def DataCommand.parameterCount {mode : Mode} : DataCommand mode → Nat
-  | .setValue p _ | .remove p | .get p => p.parameterCount
+  | .setValue p _ | .appendValue p _ | .remove p | .get p => p.parameterCount
   | .setFrom p q | .appendFrom p q => p.parameterCount + q.parameterCount
 
 public inductive StoreKind where

@@ -1,6 +1,4 @@
-data modify storage register_test:runtime "stack_draft" set value {"locals":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"saved":[],"result":[]}
-data modify storage register_test:runtime "stack" append from storage register_test:runtime "stack_draft"
-data remove storage register_test:runtime "stack_draft"
+data modify storage register_test:runtime "stack" append value {"locals":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"saved":[],"result":[]}
 data modify storage register_test:runtime "stack"[-1]."locals"[17] set value 3
 data modify storage register_test:runtime "stack"[-1]."locals"[16] set value 4
 data modify storage register_test:runtime "stack"[-1]."locals"[15] set value 5
@@ -26,9 +24,7 @@ scoreboard players operation #r0 register_test.oria = #ret0 register_test.oria
 data remove storage register_test:runtime "stack"[-1]
 execute store result storage register_test:runtime "macro"."p0" int 1 run scoreboard players get #r0 register_test.oria
 function register_test:__oria/m0/b0/i1/macro with storage register_test:runtime "macro"
-data modify storage register_test:runtime "stack_draft" set value {"locals":[0],"saved":[],"result":[]}
-data modify storage register_test:runtime "stack" append from storage register_test:runtime "stack_draft"
-data remove storage register_test:runtime "stack_draft"
+data modify storage register_test:runtime "stack" append value {"locals":[0],"saved":[],"result":[]}
 scoreboard players set #r0 register_test.oria 4
 function register_test:__oria/m2/b0
 scoreboard players operation #r0 register_test.oria = #ret0 register_test.oria

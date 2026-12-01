@@ -21,9 +21,10 @@ public structure Val
   private representation : Sealed (A, r) (IR.Tree.Expr a)
 
 set_option backward.privateInPublic true in
-private opaque Val.expr {A : Type} {r : Region} {a : ObjTy} [Object A a]
+@[noinline] private def Val.expr {A : Type} {r : Region} {a : ObjTy} [Object A a]
     (value : Val A r) : IR.Tree.Expr a := value.representation.get
 
+set_option backward.privateInPublic true in
 /-- A graded object computation that quotes directly to structured Tree. -/
 public structure Prog
     (g : Grade) (A : Type) (r : Region := .any) {a : ObjTy} [Object A a] where
@@ -58,27 +59,35 @@ public class BuildFn (F : Type u) (sig : outParam Signature) where
       ((Args IR.Tree.Expr sig.args → IR.Tree.Build (IR.Tree.Tree sig.grade sig.result)) → F))
 
 set_option backward.privateInPublic true in
-private opaque BuildFn.lower {F : Type u} {sig : Signature} (fn : BuildFn F sig) :
+@[noinline] private def BuildFn.lower {F : Type u} {sig : Signature} (fn : BuildFn F sig) :
     F → Args IR.Tree.Expr sig.args → IR.Tree.Build (IR.Tree.Tree sig.grade sig.result) :=
   (Sealed.get fn.implementation).1
 
 set_option backward.privateInPublic true in
-private opaque BuildFn.reify {F : Type u} {sig : Signature} (fn : BuildFn F sig) :
+@[noinline] private def BuildFn.reify {F : Type u} {sig : Signature} (fn : BuildFn F sig) :
     (Args IR.Tree.Expr sig.args → IR.Tree.Build (IR.Tree.Tree sig.grade sig.result)) → F :=
   (Sealed.get fn.implementation).2
 
 set_option backward.privateInPublic true in
-private opaque makeVal {A : Type} {r : Region} {a : ObjTy} [Object A a]
+@[noinline] private def makeVal {A : Type} {r : Region} {a : ObjTy} [Object A a]
     (expr : IR.Tree.Expr a) : Val A r :=
   ⟨Sealed.mk expr⟩
 
 set_option backward.privateInPublic true in
-private opaque makeProg {g : Grade} {A : Type} {r : Region} {a : ObjTy} [Object A a]
+@[noinline] private def makeProg {g : Grade} {A : Type} {r : Region} {a : ObjTy} [Object A a]
     (quote : IR.Tree.Build (IR.Tree.Tree g a)) : Prog g A r :=
   ⟨Sealed.mk quote⟩
 
 private def makeEncodedVal {a : ObjTy} (expr : IR.Tree.Expr a) : EncodedVal a :=
   ⟨Sealed.mk expr⟩
+
+@[simp] private theorem Val.expr_make {A : Type} {r : Region} {a : ObjTy} [Object A a]
+    (expr : IR.Tree.Expr a) : (@makeVal A r a _ expr).expr = expr :=
+  Sealed.get_mk expr
+
+@[simp] private theorem Prog.quote_make {g : Grade} {A : Type} {r : Region} {a : ObjTy}
+    [Object A a] (quote : IR.Tree.Build (IR.Tree.Tree g a)) : (@makeProg g A r a _ quote).quote = quote :=
+  Sealed.get_mk quote
 
 private def makeRecipe (elaborated : ElaboratedDef) : McFunction.Internal.Recipe :=
   ⟨Sealed.mk elaborated⟩
@@ -130,6 +139,11 @@ private def perform {A : Type} {r : Region} {g : Grade} {a : ObjTy}
 
 namespace Prog
 
+/-- Transport a computation between equal grades. The do elaborator keeps this operation
+explicit so source-level proofs can simplify grade normalization without opening the program. -/
+@[expose] public def castGrade {g h : Grade} {A : Type} {a : ObjTy} {r : Region} [Object A a]
+    (eq : g = h) (p : Prog g A r) : Prog h A r := eq ▸ p
+
 public def weaken {g h : Grade} {A : Type} {a : ObjTy} {r : Region} [Object A a]
     (program : Prog g A r) (included : g.Below h := by decide) : Prog h A r :=
   makeProg (Functor.map (fun tree => tree.weaken included) program.quote)
@@ -154,10 +168,7 @@ public def bind
 /-- Execute a computation and retain its grade while discarding its logical result. -/
 public def discard {g : Grade} {A : Type} {r : Region} {a : ObjTy} [Object A a]
     (program : Prog g A r) : Prog g Unit :=
-  makeProg <| (Grade.seq_pure g) ▸ (do
-    let value ← program.quote
-    IR.Tree.Build.bind value fun _ =>
-      Pure.pure (IR.Tree.Tree.ret (.unit : IR.Tree.Expr .unit)))
+  (Grade.seq_pure g) ▸ bind program (fun _ => pure (ofExpr .unit : Val Unit))
 
 public def branch
     {g₁ g₂ : Grade}
@@ -340,21 +351,63 @@ public instance : Neg (Val Int32) where
 public instance (n : Nat) : OfNat (Val Int32) n where
   ofNat := I32.lit (Int32.ofNat n)
 
+private theorem BuildFn.lower_make {F : Type u} {sig : Signature}
+    (l : F → Args IR.Tree.Expr sig.args → IR.Tree.Build (IR.Tree.Tree sig.grade sig.result))
+    (r : (Args IR.Tree.Expr sig.args → IR.Tree.Build (IR.Tree.Tree sig.grade sig.result)) → F) :
+    (makeBuildFn l r).lower = l := congrArg Prod.fst (Sealed.get_mk (l, r))
+
+private theorem BuildFn.reify_make {F : Type u} {sig : Signature}
+    (l : F → Args IR.Tree.Expr sig.args → IR.Tree.Build (IR.Tree.Tree sig.grade sig.result))
+    (r : (Args IR.Tree.Expr sig.args → IR.Tree.Build (IR.Tree.Tree sig.grade sig.result)) → F) :
+    (makeBuildFn l r).reify = r := congrArg Prod.snd (Sealed.get_mk (l, r))
+
+@[implicit_reducible] private def programFn {A : Type} {r : Region} {a : ObjTy} {g : Grade} [Object A a] :
+    BuildFn (Prog g A r) { args := [], result := a, grade := g } :=
+  makeBuildFn (fun program arguments => match arguments with | .nil => program.quote)
+    (fun quote => makeProg (quote .nil))
+
 public instance {A : Type} {r : Region} {a : ObjTy} {g : Grade} [Object A a] :
     BuildFn (Prog g A r) { args := [], result := a, grade := g } :=
-  private_decl% (makeBuildFn (fun program arguments =>
-    match arguments with
-    | .nil => program.quote)
-    (fun quote => makeProg (quote .nil)))
+  private_decl% programFn
+
+@[implicit_reducible] private def argumentFn {A : Type} {F : Type u} {r : Region} {a : ObjTy} {sig : Signature}
+    [Object A a] [next : BuildFn F sig] : BuildFn (Val A r → F) { sig with args := a :: sig.args } :=
+  makeBuildFn (fun build arguments => match arguments with
+    | .cons expression rest => next.lower (build (ofExpr expression)) rest)
+    (fun quote value => next.reify (fun rest => quote (.cons (reveal value) rest)))
 
 public instance {A : Type} {F : Type u} {r : Region} {a : ObjTy} {sig : Signature}
     [Object A a] [next : BuildFn F sig] :
     BuildFn (Val A r → F) { sig with args := a :: sig.args } :=
-  private_decl% (makeBuildFn (fun build arguments =>
-    match arguments with
-    | .cons expression rest =>
-        next.lower (build (ofExpr expression)) rest)
-    (fun quote value => next.reify (fun rest => quote (.cons (reveal value) rest))))
+  private_decl% argumentFn
+
+@[simp] private theorem BuildFn.lower_program {A : Type} {r : Region} {a : ObjTy} {g : Grade}
+    [Object A a] (p : Prog g A r) :
+    (inferInstance : BuildFn (Prog g A r) ⟨[], a, g⟩).lower p .nil = p.quote := by
+  change programFn.lower p .nil = p.quote
+  rw [programFn, BuildFn.lower_make]
+
+@[simp] private theorem BuildFn.reify_program {A : Type} {r : Region} {a : ObjTy} {g : Grade} [Object A a]
+    (p : Args IR.Tree.Expr [] → IR.Tree.Build (IR.Tree.Tree g a)) :
+    (inferInstance : BuildFn (Prog g A r) ⟨[], a, g⟩).reify p = makeProg (p .nil) := by
+  change programFn.reify p = _
+  rw [programFn, BuildFn.reify_make]
+
+@[simp] private theorem BuildFn.lower_argument {A : Type} {F : Type u} {r : Region} {a : ObjTy} {sig : Signature}
+    [Object A a] [next : BuildFn F sig] (f : Val A r → F) (x : IR.Tree.Expr a) (xs : Args IR.Tree.Expr sig.args) :
+    (inferInstance : BuildFn (Val A r → F) { sig with args := a :: sig.args }).lower f (.cons x xs) =
+      next.lower (f (ofExpr x)) xs := by
+  change argumentFn.lower f (.cons x xs) = _
+  rw [argumentFn, BuildFn.lower_make]
+  rfl
+
+@[simp] private theorem BuildFn.reify_argument {A : Type} {F : Type u} {r : Region} {a : ObjTy} {sig : Signature}
+    [Object A a] [next : BuildFn F sig]
+    (p : Args IR.Tree.Expr (a :: sig.args) → IR.Tree.Build (IR.Tree.Tree sig.grade sig.result)) (x : Val A r) :
+    (inferInstance : BuildFn (Val A r → F) { sig with args := a :: sig.args }).reify p x =
+      next.reify (fun xs => p (.cons (reveal x) xs)) := by
+  change argumentFn.reify p x = _
+  rw [argumentFn, BuildFn.reify_make]
 
 /-- Region polymorphism changes source guarantees without adding an object argument. -/
 public instance {F : Region → Type u} {sig : Signature}

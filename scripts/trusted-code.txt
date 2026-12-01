@@ -94,5 +94,31 @@ Oria/Language/Control.lean:import all Oria.Data.Sealed
 Oria/Language/Persistent.lean:import all Oria.Data.Sealed
 Oria/Nbt/Description.lean:import all Oria.Data.Sealed
 Oria/IR/Common/Nbt/Global.lean:import all Oria.Data.Sealed
+Oria/Verification.lean:import all Oria.Language.Builder
+Oria/Verification.lean:import all Oria.Language.Control
+Oria/Verification.lean:import all Oria.Language.Failure
+Oria/Verification.lean:import all Oria.Data.Sealed
+Oria/Verification.lean:import all Oria.IR.Common.Local
+Oria/Verification.lean:import all Oria.IR.Tree.Syntax
+Oria/Verification.lean:import all Oria.IR.Tree.Build
+Oria/Verification.lean:import all Oria.IR.Tree.Definition
+Oria/Verification/Nbt.lean:import all Oria.Verification.Storage
+Oria/Verification/Nbt.lean:import all Oria.Verification
+Oria/Verification/Nbt.lean:import all Oria.Language.TypedNbt
+Oria/Verification/Nbt.lean:import all Oria.Language.Builder
+Oria/Verification/Nbt.lean:import all Oria.Nbt.Description
+Oria/Verification/Nbt.lean:import all Oria.Nbt.Decode
+Oria/Verification/Nbt.lean:import all Oria.Data.Sealed
+Oria/Verification/Nbt.lean:import all Oria.IR.Tree.Build
+Oria/Verification/Nbt.lean:import all Oria.IR.Tree.Syntax
+Oria/Verification/Nbt.lean:import all Oria.IR.Common.Nbt.Path
+Oria/Meta/ObjectDerive.lean:meta import all Oria.Verification
+Oria/Meta/McFunction.lean:meta import all Oria.Verification
+Oria/Verification/Recursion.lean:import all Oria.Verification
+Oria/Verification/Recursion.lean:import all Oria.Language.Builder
+Oria/Verification/Recursion.lean:import all Oria.IR.Tree.Build
+Oria/Verification/Recursion.lean:import all Oria.IR.Tree.Syntax
+Oria/Verification/Recursion.lean:import all Oria.IR.Common.Local
+Oria/Verification/Recursion.lean:import all Oria.Data.Sealed
 Oria/Language/NbtGlobal.lean:import all Oria.Data.Sealed
 Oria/Language/NbtGlobal.lean:import all Oria.IR.Common.Nbt.Global

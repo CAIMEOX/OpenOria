@@ -67,6 +67,23 @@ The installable datapack directory is
 registered public entries; the output folder name identifies the Lean declaration.
 Multiple declarations in one module receive separate output directories.
 
+## Installable ZIPs
+
+```bash
+lake build :datapackZip
+```
+
+Copy `.lake/build/datapack-zips/Game.Pack/Game.game.zip` directly into the world's
+`datapacks/`. Each declaration produces a separate ZIP with `pack.mcmeta` at its
+root. Archive export writes the checked artifact bytes directly and atomically replaces
+the completed file. Fixed entry order, timestamps and permissions give repeatable
+bytes with the same compressor. The directory and ZIP facets have separate inventories.
+
+The ZIP writer uses Python 3's standard `zipfile` module (`python3`, or `ORIA_PYTHON`).
+The default is Deflate level 6. Use `ORIA_ZIP_COMPRESSION=store lake build :datapackZip`
+for an uncompressed ZIP; the choice is part of Lake's build trace. Directory export
+requires only the Lean toolchain.
+
 ## Selecting a build
 
 | Command | Selection |
@@ -74,6 +91,7 @@ Multiple declarations in one module receive separate output directories.
 | `lake build +Game.Pack:datapack` | Declarations in one module. |
 | `lake build Game:datapack` | Declarations in the library's selected modules. |
 | `lake build :datapack` | Declarations in the root package's Lean libraries. |
+| `lake build +Game.Pack:datapackZip`, `Game:datapackZip`, or `:datapackZip` | ZIPs at module, library, or package scope. |
 | `lake build` | The package's default targets and each library's default facets. |
 
 The module and library forms also work with a library's ordinary default facets. Add
@@ -94,14 +112,16 @@ artifact. Removing a declaration removes its generated files. Files outside this
 are preserved. The installable pack is the declaration's subdirectory, while the inventory
 and Lake trace remain in the module's output directory.
 
-`Artifact.writeTo` remains the explicit IO interface for exporting to a new or empty
-destination. Lake's facet manages incremental output separately.
+`Artifact.writeTo` exports to a new or empty directory. `Artifact.writeZip` writes an
+archive from an artifact, including when a native application invokes the compiler
+explicitly. Lake's facets manage incremental output separately.
 
 ## Acceptance
 
 `scripts/lake-test` builds an independent consumer package through the public Lake commands.
 It checks initial export, private declarations, cached builds, imported-definition changes,
-missing-file recovery, renamed entries, and declaration removal. These filesystem and
+missing-file recovery, renamed entries, and declaration removal. It compares ZIP entries
+byte-for-byte with loose exports and checks both compression modes. These filesystem and
 build-system behaviors complement the compiler's typed certificates.
 
 The implementation uses [Lake's custom facet facilities](https://github.com/leanprover/lean4/blob/v4.31.0-rc2/src/lake/README.md#defining-new-facets)

@@ -22,7 +22,7 @@ private def check (artifact : Oria.Datapack.Artifact) (ns : String) : IO Unit :=
     unless text.contains value do throw (.userError s!"constant not encoded literally: {value}")
   if ["#dead_branch", "#dead_join", "#dead_divisor", "#dead_zero", " *= "].any (fun value => text.contains value) then
     throw (.userError "unreachable effect or unused multiplication was retained")
-  if text.contains "\"stack_draft\" set value {\"locals\":[],\"saved\":[],\"result\":[]}" then
+  if text.contains "\"stack\" append value {\"locals\":[],\"saved\":[],\"result\":[]}" then
     throw (.userError "capture-free Execute allocated an empty frame")
   if text.contains "].\"tag\"" then
     throw (.userError "single-constructor record projection reads a tag")

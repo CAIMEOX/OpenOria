@@ -2,7 +2,7 @@ module
 
 public import Oria.Datapack.ResourceId
 public import Init.Data.Subtype
-import Init.Data.List.SplitOn.Lemmas
+public import Init.Data.List.SplitOn.Lemmas
 public import Std.Data.TreeMap.Basic
 
 namespace Oria.Datapack
@@ -33,12 +33,15 @@ public def parse (s : String) : Except ResourceId.Error ResourceNamespace :=
 end ResourceNamespace
 
 namespace ResourcePath
+/-- Split a candidate resource path into components, including empty components. -/
+@[expose] public def split (s : String) : List String := (s.toList.splitOn '/').map String.ofList
+
 @[expose] public def SegmentValid (s : String) : Prop :=
   CanonicalComponent s ∧ ∀ c ∈ s.toList, ResourceId.NamespaceCharacter c
 public instance (s : String) : Decidable (SegmentValid s) := by unfold SegmentValid; infer_instance
 @[expose] public def Valid (s : String) : Prop :=
   s ≠ "" ∧
-    (∀ segment ∈ s.splitOn "/", SegmentValid segment) ∧
+    (∀ segment ∈ split s, SegmentValid segment) ∧
       ∀ c ∈ s.toList, ResourceId.PathCharacter c
 public instance (s : String) : Decidable (Valid s) := by unfold Valid; infer_instance
 end ResourcePath
@@ -46,12 +49,15 @@ end ResourcePath
 public abbrev ResourcePath := {s : String // ResourcePath.Valid s}
 
 namespace ResourcePath
-@[expose] public def ofString (s : String) (h : Valid s := by native_decide) : ResourcePath :=
+@[expose] public def ofString (s : String)
+    (h : Valid s := by
+      simp [Oria.Datapack.ResourcePath.Valid, Oria.Datapack.ResourcePath.split,
+        List.splitOn_cons_eq_if_modifyHead] <;> decide) : ResourcePath :=
   ⟨s, h⟩
 public def parse (s : String) : Except ResourceId.Error ResourcePath :=
   if h : Valid s then .ok ⟨s, h⟩ else .error (.invalidResourceId s)
 @[expose] public def render (p : ResourcePath) : String := p.val
-@[expose] public def segments (p : ResourcePath) : List String := p.val.splitOn "/"
+@[expose] public def segments (p : ResourcePath) : List String := split p.val
 @[expose] public def Internal (p : ResourcePath) : Prop := p.segments.head? = some "__oria"
 public instance (p : ResourcePath) : Decidable (Internal p) := by unfold Internal; infer_instance
 
@@ -68,8 +74,13 @@ public abbrev PublicFunctionPath := {p : ResourcePath // ¬ResourcePath.Internal
 
 namespace PublicFunctionPath
 @[expose] public def ofString
-    (s : String) (h : ResourcePath.Valid s := by native_decide)
-    (userSpace : ¬ResourcePath.Internal (ResourcePath.ofString s h) := by native_decide) :
+    (s : String) (h : ResourcePath.Valid s := by
+      simp [Oria.Datapack.ResourcePath.Valid, Oria.Datapack.ResourcePath.split,
+        List.splitOn_cons_eq_if_modifyHead] <;> decide)
+    (userSpace : ¬ResourcePath.Internal (ResourcePath.ofString s h) := by
+      simp [Oria.Datapack.ResourcePath.Internal, Oria.Datapack.ResourcePath.segments,
+        Oria.Datapack.ResourcePath.ofString, Oria.Datapack.ResourcePath.split,
+        List.splitOn_cons_eq_if_modifyHead] <;> decide) :
     PublicFunctionPath :=
   ⟨ResourcePath.ofString s h, userSpace⟩
 public def parse (s : String) : Except ResourceId.Error PublicFunctionPath := do

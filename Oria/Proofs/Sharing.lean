@@ -48,4 +48,19 @@ example : (Optimize.Sharing.run #[
 example {mode : Mode} (c : Command mode) : c.mapFunctions (fun r => r) = c :=
   Command.mapFunctions_id c
 
+private def nativeContracts : Option Nat := do
+  let f : Oria.Command.Fragment (fun _ => Empty) := .spaced [.token "data", .token "get", .token "storage", .token "sharing:state"]
+  let plan ← (planFragment f).toOption
+  return plan.withInvocation (fun op =>
+    let mk (atPath : ResourcePath) (x : FragmentInvocation .plain) : (k : FunctionKind) × FunctionDef k :=
+      ⟨.plain, ⟨ref atPath, .plain #[.returnRun (.native x)]⟩⟩
+    (Optimize.Sharing.run #[
+      mk "__oria/unknown" op, mk "__oria/one" (op.withCost 1),
+      mk "__oria/two" (op.withCost 2), mk "__oria/one-copy" (op.withCost 1),
+      mk "__oria/preserves" ((op.withCost 1).withTemporaries .preserves)]).size)
+    (fun _ _ _ _ _ => 0)
+
+/-- Identical bytes share only under the same native quota and temporary-state contracts. -/
+example : nativeContracts = some 4 := by native_decide
+
 end Oria.Proofs.Sharing

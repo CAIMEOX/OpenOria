@@ -56,6 +56,8 @@ lake build
 ```
 
 Copy `.lake/build/datapacks/Game/Game.game/` into the world's `datapacks/` directory.
+For a single-file release, run `lake build :datapackZip` and install
+`.lake/build/datapack-zips/Game/Game.game.zip`.
 Reload the world, then run `/function hello:hello`.
 
 `@[mcfunction]` defines an object function. `@[datapack]` collects its reachable
@@ -80,6 +82,7 @@ Start with the [documentation index](docs/README.md) or browse the
 - [NBT](docs/nbt.md), [persistent memory](docs/persistent-memory.md), and
   [value types](docs/value-types.md): typed documents, paths, storage, and object layout.
 - [Cooperative tasks](docs/tasks.md): computations that park and resume across ticks.
+- [Source program verification](docs/verification.md): proofs over the same staged computations used by the compiler.
 
 Runnable examples include [rock-paper-scissors](docs/rock-paper-scissors.md),
 [RoundLedger](docs/language-acceptance.md), and [NBT merge sort](docs/merge-sort.md).

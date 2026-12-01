@@ -126,7 +126,7 @@ public theorem ext
           rw [induction tail remaining]
 
 /-- Transform an indexed telescope from left to right while threading a continuation. -/
-public def traverseK
+@[expose] public def traverseK
     {ι : Type u} {f : ι → Type v} {g : ι → Type x} {as : List ι}
     {r : Type w}
     (visit : ∀ {a}, f a → (g a → r) → r)

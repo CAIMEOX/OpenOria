@@ -22,6 +22,6 @@ run_cmd
   let functions ← match Lower.DP121.Persistent.Promote.generate config plans with
     | .ok functions => pure functions
     | .error diagnostic => throwError "promotion: {repr diagnostic}"
-  let bodies := functions.map fun ⟨_, definition⟩ => definition.body.pretty 160
+  let _bodies := functions.map fun ⟨_, definition⟩ => definition.body.pretty 160
 
 end Oria.Proofs.PersistentPromotion

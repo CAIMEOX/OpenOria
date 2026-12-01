@@ -399,6 +399,9 @@ public def lowerProgram (source : Oria.Program.ClosedProgram) (prepared : Prepar
     pure (shape ▸ definition)
   let program ← Optimize.Constants.run ⟨table, definitions, prepared.persistent⟩
   let program ← Optimize.Conditions.run program
-  Optimize.DeadCode.run program
+  let program ← Optimize.DeadCode.run program
+  -- Simplifying the failure flag can expose a call whose entire result is forwarded.
+  return {program with definitions := Data.IndexedVector.ofFn fun i =>
+    Optimize.Machine.tailCalls (Scope.Var.ofIndex Unit i) (program.definitionAt i)}
 
 end Oria.Lower.Machine

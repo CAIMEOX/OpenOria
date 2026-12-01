@@ -21,6 +21,7 @@ The [generated reference](../docbuild/README.md) provides searchable declaration
 - [Object construction](object-construction.md) and [integer patterns](integer-patterns.md).
 - [Object representations](object-values.md) and [runtime recursion](recursion.md).
 - [Value types](value-types.md): inline products, physical layout, and correctness theorems.
+- [Source program verification](verification.md): logical values, standard Hoare triples, storage frames, and tasks.
 - [Cooperative tasks](tasks.md): checkpoints, tick-to-tick continuations, fuel, and task workspace.
 - [Persistent memory](persistent-memory.md): named roots, explicit promotion, Ref, and manual GC.
 - [NBT](nbt.md): derived native documents, typed paths, runtime snapshots, and native macro transport.

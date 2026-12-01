@@ -429,6 +429,7 @@ public def lower (config : Config) (program : Machine.Program source) (catalog :
   let mut taskStarts : Std.HashMap Nat (FunctionRef .plain) := {}
   let mut taskLoad := []
   let mut taskFunctions := []
+  let mut meter : Option Metering := none
   if !roots.isEmpty then
     let ns ← (ResourceNamespace.parse (config.resourceNamespace.render ++ ".task")).mapError
       (fun | .invalidResourceId text => .invalidResourceId text)
@@ -449,6 +450,7 @@ public def lower (config : Config) (program : Machine.Program source) (catalog :
     taskStarts := task.starts
     taskLoad := task.load
     taskFunctions := task.functions
+    meter := some task.metering
   let globals ← Globals.generate config
   let mut functions ← entryFunctions ctx registrations taskStarts taskLoad globals.commands
   functions := functions ++ globals.helpers
@@ -459,9 +461,12 @@ public def lower (config : Config) (program : Machine.Program source) (catalog :
       let emitted ← emitBody ctx catalog i b 0 ((program.definitionAt i).blocks.get b)
       let ref ← config.function s!"__oria/m{i.val}/b{b.val}"
       functions := functions ++ [⟨.plain, ⟨ref, .plain (Transfers.run emitted.commands).toArray⟩⟩] ++ emitted.helpers
-  let shared := Optimize.Sharing.run (functions ++ taskFunctions).toArray
-  let prepared := Optimize.MacroArguments.run ctx.storage (Optimize.Linearize.run shared)
-  let complete := Optimize.Sharing.run prepared
+  let fixed := meter.map Metering.fixed |>.getD {}
+  let shared := Optimize.Sharing.run (functions ++ taskFunctions).toArray fixed
+  let prepared := Optimize.MacroArguments.run ctx.storage (Optimize.Linearize.run shared fixed) fixed
+  let prepared := meter.elim prepared (fun m => Optimize.MacroArguments.run m.storage prepared fixed)
+  let optimized := Optimize.Sharing.run prepared fixed
+  let complete ← meter.elim (pure optimized) (·.finish optimized)
   if unique : (complete.toList.map fun ⟨_, definition⟩ => definition.ref.id.render).Nodup then
     pure (.of complete unique)
   else throw (.invalidResourceId "generated DP121 function identities")

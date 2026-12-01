@@ -33,6 +33,7 @@ private def formatData {mode : Mode} : DataCommand mode → Std.Format
   | .setValue p v => "data modify storage " ++ dataPath p ++ " set value " ++ v.formatSnbt
   | .setFrom p q =>
       "data modify storage " ++ dataPath p ++ " set from storage " ++ dataPath q
+  | .appendValue p v => "data modify storage " ++ dataPath p ++ " append value " ++ v.formatSnbt
   | .appendFrom p q =>
       "data modify storage " ++ dataPath p ++ " append from storage " ++ dataPath q
   | .remove p => "data remove storage " ++ dataPath p

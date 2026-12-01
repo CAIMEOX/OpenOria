@@ -17,6 +17,14 @@ def keep {r : Region} : Val Int32 r → Prog .pure Int32 r :=
 
 example (value : Val Int32 .persistent) : Prog .pure Int32 .persistent := keep.call value
 
+@[mcfunction]
+private def checkedLoop : Val Int32 → Prog (Grade.suspension.seq .failure) Unit :=
+  Prog.fix fun again n => do
+    if n == 0 then return Val.unit
+    if n < 0 then Prog.fail
+    Task.checkpoint
+    again (n - 1)
+
 private meta def member (source : Program.ClosedProgram) (table : Representation.Table) (name : Lean.Name) :
     CommandElabM (Fin (Machine.signatures table source).length) := do
   let some position := source.position? name | throwError "missing recursive member {name}"
@@ -46,12 +54,13 @@ run_cmd do
   unless (plan.functions.get index).slots > 0 do throwError "recursive values have no spill slots"
 
 run_cmd do
-  let ⟨source, machine⟩ ← BackendUtil.compile #[⟨_, countdown.ref⟩]
-  let index ← member source machine.table (Lean.Name.num ``countdown 0)
-  let fn := machine.definitionAt index
-  unless (List.finRange fn.layout.length).all (fun b => selfCalls index (fn.blocks.get b) == 0) do
-    throwError "self tail recursion still creates calls"
-  unless (List.finRange fn.layout.length).any (fun b => backedge fn.entry.index (fn.blocks.get b)) do
-    throwError "self tail recursion has no entry backedge"
+  for (ref, name) in [(⟨_, countdown.ref⟩, ``countdown), (⟨_, checkedLoop.ref⟩, ``checkedLoop)] do
+    let ⟨source, machine⟩ ← BackendUtil.compile #[ref]
+    let index ← member source machine.table (Lean.Name.num name 0)
+    let fn := machine.definitionAt index
+    unless (List.finRange fn.layout.length).all (fun b => selfCalls index (fn.blocks.get b) == 0) do
+      throwError "{name}: self tail recursion still creates calls"
+    unless (List.finRange fn.layout.length).any (fun b => backedge fn.entry.index (fn.blocks.get b)) do
+      throwError "{name}: self tail recursion has no entry backedge"
 
 end Oria.Proofs.Recursion

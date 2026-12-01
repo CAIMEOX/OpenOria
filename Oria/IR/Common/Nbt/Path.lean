@@ -61,6 +61,11 @@ where
         ⟨.i32 :: as, .index .head :: rest.map (·.map (fun x => x.weaken .i32)),
           .cons value values⟩
 
+/-- A root selection captures no dynamic operands. -/
+@[simp] public theorem abstractPath_nil {v : ObjTy → Type} (s : Oria.Nbt.Schema) :
+    abstractPath (v := v) (Path.ofSegments s []) = ⟨[], Path.ofSegments s [], .nil⟩ :=
+  private_decl% rfl
+
 private theorem abstractSegments_restore {v : ObjTy → Type}
     (segments : List (Oria.Nbt.PathSegment (v .i32))) :
     let ⟨_, body, values⟩ := abstractPath.go segments
@@ -94,7 +99,7 @@ public theorem abstractPath_restore {v : ObjTy → Type} (path : Path (v .i32)) 
       simpa only using congrArg (fun segments => (⟨segments, schema, check⟩ : Path (v .i32))) h
 
 /-- Capture a write's dynamic scalar, retaining literal NBT at compilation time. -/
-public def abstractWrite {v : ObjTy → Type} : Write (v .i32) →
+@[expose] public def abstractWrite {v : ObjTy → Type} : Write (v .i32) →
     (as : List ObjTy) × Write (Scope.Var Unit as .i32) × Args v as
   | .literal value => ⟨[], .literal value, .nil⟩
   | .i32 value => ⟨[.i32], .i32 .head, .cons value .nil⟩

@@ -22,3 +22,7 @@ def run : Prog (Scoreboard.writeGrade (.named "#result")).handled Unit := do
 def game : Spec := build {ns := "consumer"} do
   onLoad setup.ref
   entry "home" run.ref
+
+@[datapack]
+private def preview : Spec := build {ns := "preview"} do
+  entry "preview" run.ref

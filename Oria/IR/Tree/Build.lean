@@ -10,25 +10,21 @@ namespace Oria.IR.Tree
 public structure Build (A : Type) where
   private mk ::
   private runState : StateM Nat A
+  private advances : ∀ n, n ≤ (runState.run n).2
 
 namespace Build
 
-private def make {A : Type} (runState : StateM Nat A) : Build A :=
-  ⟨runState⟩
-
 public instance : Monad Build :=
   private_decl% {
-    pure := fun value => make (pure value)
-    bind := fun action next => make do
+    pure := fun value => ⟨pure value, fun _ => Nat.le_refl _⟩
+    bind := fun action next => ⟨(do
       let value ← action.runState
-      (next value).runState
+      (next value).runState), fun n =>
+      Nat.le_trans (action.advances n) ((next (action.runState.run n).1).advances _)⟩
   }
 
 private def fresh {α : Type} (a : α) : Build (Local a) :=
-  make do
-    let serial ← get
-    set (serial + 1)
-    pure (Local.fresh serial)
+  ⟨fun n => pure (Local.fresh n, n + 1), Nat.le_succ⟩
 
 private def freshArgs : (types : List ObjTy) → Build (Args Local types)
   | [] => pure .nil
@@ -111,6 +107,21 @@ private def parameters (types : List ObjTy) : Build (Args Local types × Args Ex
 /-- Trusted definition construction runs the otherwise opaque fresh-name computation. -/
 private def runFrom {A : Type} (next : Nat) (action : Build A) : A × Nat :=
   action.runState next
+
+private theorem runFrom_advances {A : Type} (next : Nat) (action : Build A) :
+    next ≤ (runFrom next action).2 := action.advances next
+
+@[simp] private theorem runFrom_pure {A : Type} (next : Nat) (value : A) :
+    runFrom next (pure value) = (value, next) := rfl
+
+@[simp] private theorem runFrom_bind {A B : Type} (n : Nat) (x : Build A) (k : A → Build B) :
+    runFrom n (x >>= k) = runFrom (runFrom n x).2 (k (runFrom n x).1) := rfl
+
+@[simp] private theorem runFrom_map {A B : Type} (n : Nat) (x : Build A) (f : A → B) :
+    runFrom n (f <$> x) = (f (runFrom n x).1, (runFrom n x).2) := rfl
+
+@[simp] private theorem runFrom_fresh {α : Type} (a : α) (n : Nat) :
+    runFrom n (fresh a) = (Local.fresh n, n + 1) := rfl
 
 end Build
 

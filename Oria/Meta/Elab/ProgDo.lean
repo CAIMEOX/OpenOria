@@ -326,9 +326,9 @@ private meta def normalizeComputation (body : Expr) : TermElabM Expr := do
   let some actual ← Program.Internal.computation? (← inferType body) | return body
   let normal ← normalizeGrade actual.grade
   if normal.expr.hasExprMVar then return body
-  let family ← withLocalDeclD `g (mkConst ``Oria.Grade) fun g =>
-    mkLambdaFVars #[g] (actual.toCarrier.toComputationType g)
-  mkEqMP (← mkCongrArg family (← normal.getProof)) body
+  pure <| mkAppN (mkConst ``Prog.castGrade)
+    #[actual.grade, normal.expr, actual.source, actual.code, actual.region, actual.object,
+      ← normal.getProof, body]
 
 private meta def withBinder
     (binder : Carrier)
@@ -732,10 +732,8 @@ private meta def elaborateSequence
           throwError "Oria `do` grade mismatch\ninferred: {actual}\ndeclared: {declared}"
         | _, _ => return ← ensureHasType expectedType body
       let same ← mkEqTrans (← left.getProof) (← mkEqSymm (← right.getProof))
-      let family ← withLocalDeclD `g (mkConst ``Oria.Grade) fun g =>
-        mkLambdaFVars #[g] (actual.toCarrier.toComputationType g)
-      let proof ← mkCongrArg family same
-      ensureHasType expectedType (← mkEqMP proof body)
+      ensureHasType expectedType <| mkAppN (mkConst ``Prog.castGrade)
+        #[actual.grade, computation.grade, actual.source, actual.code, actual.region, actual.object, same, body]
 
 @[term_elab «do»] public meta def elaborate : TermElab := fun stx expectedType? => do
   let `(do $sequence) := stx | throwUnsupportedSyntax

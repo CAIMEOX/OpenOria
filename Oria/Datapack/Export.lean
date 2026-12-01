@@ -1,6 +1,6 @@
 module
 
-public import Oria.Datapack.Artifact
+public import Oria.Datapack.Zip
 import all Oria.Meta.Datapack
 import all Oria.Meta.Datapack.Eval
 import Lean.Meta.Eval
@@ -21,7 +21,8 @@ private def moduleArtifacts (moduleName : Name) : MetaM (Array (Name × Artifact
 /-- Export every checked datapack declared in a compiled module. Each pack uses its source
 name as a subdirectory. The file inventory owns generated files across incremental builds;
 other files in the destination are preserved. Lean's search path must already be initialized. -/
-public def exportModule (moduleName : Name) (destination : FilePath) : IO Unit := do
+public def exportModule (moduleName : Name) (destination : FilePath)
+    (zip : Option ZipCompression := none) : IO Unit := do
   unsafe Lean.enableInitializersExecution
   let env ← importModules #[{module := moduleName, importAll := true}] {}
     (loadExts := true) (leakEnv := true)
@@ -33,17 +34,28 @@ public def exportModule (moduleName : Name) (destination : FilePath) : IO Unit :
     let result := Json.parse (← IO.FS.readFile inventory) >>= fromJson?
     IO.ofExcept result
   else pure #[]
-  let files := artifacts.flatMap fun (name, artifact) =>
-    artifact.files.map fun file => {file with path := name.toString / file.path}
-  let current := files.foldl (fun paths file => paths.insert file.path)
-    ({} : Std.HashSet FilePath)
-  for file in files do
-    let path := destination / file.path
-    Lake.createParentDirs path
-    IO.FS.writeFile path file.contents
+  let mut paths := #[]
+  for (name, artifact) in artifacts do
+    let folder : FilePath := name.toString
+    unless folder.fileName == some name.toString do
+      throw (.userError s!"datapack declaration needs a single output name: {name}")
+    if let some method := zip then
+      let archive := folder.addExtension "zip"
+      artifact.writeZip (destination / archive) method
+      paths := paths.push archive
+    else
+      for file in artifact.files do
+        let path := folder / file.path
+        Lake.createParentDirs (destination / path)
+        IO.FS.writeFile (destination / path) file.contents
+        paths := paths.push path
+  let current := Std.HashSet.ofList paths.toList
   for path in previous do
-    unless current.contains path do Lake.removeFileIfExists (destination / path)
+    unless current.contains path do
+      unless path.isRelative && !path.components.contains ".." do
+        throw (.userError s!"invalid managed output path: {path}")
+      Lake.removeFileIfExists (destination / path)
   Lake.createParentDirs inventory
-  IO.FS.writeFile inventory ((toJson (files.map (·.path))).pretty 120 ++ "\n")
+  IO.FS.writeFile inventory ((toJson paths).pretty 120 ++ "\n")
 
 end Oria.Datapack

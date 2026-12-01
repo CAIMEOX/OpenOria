@@ -17,14 +17,18 @@ private def command {mode : Mode} (visit : String → M Nat) : Command mode → 
   | .function ref | .functionWithStorage ref _ => visit ref.id.render
   | .execute _ _ => throw (.unboundedTaskRegion "execute context traversal")
   | .when _ _ next => (1 + ·) <$> command visit next
-  | .store _ _ next | .returnRun next => (1 + ·) <$> command visit next
+  | .store _ _ next => (1 + ·) <$> command visit next
+  -- DP121's return executor and return-run modifier only update the frame.
+  -- The continued executable or function entry consumes its own quota.
+  | .returnRun next => command visit next
+  | .returnValue _ | .returnFail => pure 0
   | .invoke call => match call.resolved.resolved.decl.cost with
       | some n => pure n
       | none => throw (.unboundedTaskRegion call.resolved.ref.key.toString)
   | .native call => match call.cost with
       | some n => pure n
       | none => throw (.unboundedTaskRegion "native fragment")
-  | .scoreboard _ | .data _ | .returnValue _ | .returnFail | .schedule _ | .commandLimit => pure 1
+  | .scoreboard _ | .data _ | .schedule _ | .commandLimit => pure 1
 
 private def lines (visit : String → M Nat) : List (Command .plain) → M Nat
   | [] => pure 0
@@ -55,13 +59,18 @@ private def function : Nat → Std.HashSet String → String → M Nat
       modify (·.insert name (1 + cost))
       return 1 + cost
 
-/-- A finite upper bound between declared boundaries; executing cycles require a checkpoint. -/
-public def bound (definitions : Array ((k : FunctionKind) × FunctionDef k))
-    (boundaries : Std.HashSet String) (ref : FunctionRef .plain) : Except Diagnostic Nat := do
+/-- Price the bodies at the given roots, stopping at every subsequent boundary call,
+including a backedge to the starting root. All queries share one graph and memo table. -/
+public def bounds (definitions : Array ((k : FunctionKind) × FunctionDef k))
+    (boundaries : Std.HashSet String) (roots : Array (FunctionRef .plain)) :
+    Except Diagnostic (Std.HashMap String Nat) := do
   let table : Definitions := Std.HashMap.ofList
     (definitions.toList.map fun ⟨k, d⟩ => (d.ref.id.render, ⟨k, d.body⟩))
-  let (cost, _) ← (function (definitions.size + 1) {} ref.id.render).run
-    (table, boundaries.erase ref.id.render) |>.run {}
-  return cost
+  let price : M (Std.HashMap String Nat) := roots.foldlM (init := {}) fun costs ref => do
+    let name := ref.id.render
+    let some ⟨_, value⟩ := table.get? name | throw (.unresolvedTargetFunction name)
+    let n ← body (function (definitions.size + 1) {name}) value
+    return costs.insert name (1 + n)
+  return (← (price.run (table, boundaries)).run {}).1
 
 end Oria.Lower.DP121.Cost

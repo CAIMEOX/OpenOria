@@ -38,6 +38,7 @@ import Oria.Proofs.Fixtures.Tasks
 import Oria.Proofs.TaskBudget
 import Oria.Proofs.Tasks
 import Oria.Proofs.ContScopedSemantics
+import Oria.Proofs.Verification
 import Oria.Proofs.ContScopedSupport
 import Oria.Proofs.ContScopedSyntax
 import Oria.Proofs.DatapackSpec

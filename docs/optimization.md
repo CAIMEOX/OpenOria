@@ -298,6 +298,8 @@ and the macro argument compound. The annotation stays attached to the structured
 invocation through sharing and linearization. Helper summaries are derived from target
 constructors and these annotations. Opaque commands and calls invalidate the cache.
 Capture destinations are processed as writes even when the enclosed native command fails.
+The ordinary and task workspaces have distinct macro compounds. Each has its own reuse
+analysis; admission and parking calls are opaque to temporary-state summaries.
 Native NBT argument copies keep their own snapshot semantics; this pass reuses scalar fields.
 
 ## Backend sharing
@@ -306,14 +308,14 @@ Native NBT argument copies keep their own snapshot semantics; this pass reuses s
 DP121 encoding seam, after physical location selection. A candidate is identified by:
 
 \[
-(\text{complete command bytes},\ \text{plain or macro kind},\
-  \text{ordered macro field schema}).
+(\text{command bytes},\ \text{call kind and schema},\ \text{lowering contracts}).
 \]
 
 The complete body is encoded through the existing `Std.Format` printer at width 120,
 matching artifact output. `Std.HashMap` indexes these strings and compares complete keys;
 hash collisions do not establish equivalence. Equal text alone is insufficient when macro
-field types or codecs differ.
+field types or codecs differ. Structured command positions, native quota annotations
+and temporary-state effects must also agree.
 
 Only compiler-private definitions participate. Public entry resources and the
 `__oria/load` and `__oria/tick` tag dispatchers retain their identities.
@@ -342,10 +344,10 @@ if c then return f() else return g()
 
 The rewrite requires one structured reference to f and an explicitly returning body.
 Use counts include scheduled, Execute, and macro-body references. Public entries and tag
-dispatchers retain their identities. A changing round removes a definition; the final
-sharing round folds equivalent resulting bodies. This transformation runs after task
-region costs are bounded and removes function transitions, so those bounds remain
-conservative.
+dispatchers retain their identities. Task admission and parking identities are fixed while
+their successors can still be spliced into them. A changing round removes a definition;
+the final sharing round folds equivalent resulting bodies. Task metering then prices
+this graph and prepends the checks. See [cooperative tasks](tasks.md#fuel-and-cost-bounds).
 
 This organization follows the definition-merging and caller-reconsideration approach of
 [LLVM's MergeFunctions](https://llvm.org/docs/MergeFunctions.html). Oria's comparison is at

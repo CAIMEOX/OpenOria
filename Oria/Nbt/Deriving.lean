@@ -180,6 +180,84 @@ private meta def schema (shape : Shape) (header : Header) : TermElabM Term := do
     `(($(quote (label ctor.name)), [$types,*]))
   `(Nbt.Schema.variant [$cases,*])
 
+/-- Recover the intermediate value of a successful field decoder. -/
+public theorem bindOk {ε : Type u} {a : Type v} {b : Type w} {x : Except ε a} {k : a → Except ε b} {v : b}
+    (h : x.bind k = .ok v) : ∃ y, x = .ok y ∧ k y = .ok v := by
+  cases x with
+  | error e => cases h
+  | ok y => exact ⟨y, rfl, h⟩
+
+/-- Decode the native value found by the record lookup. -/
+public theorem fieldLookup {a : Type u} [FromNbt a] {fs : Std.HashMap String Any} {key : String}
+    {raw : Any} {value : a} (atKey : fs[key]? = some raw) (decoded : FromNbt.fromNbt raw = .ok value) :
+    Decode.field fs key = .ok value := by simp [Decode.field, atKey, decoded]
+
+/-- A field decoder depends only on the value at its key. -/
+public theorem fieldCongr {a : Type u} [FromNbt a] {fs gs : Std.HashMap String Any} {key : String}
+    (atKey : fs[key]? = gs[key]?) : (Decode.field fs key : Except DecodeError a) = Decode.field gs key := by
+  simp only [Decode.field, atKey]
+
+private meta def deriveFields (shape : Shape) (fields : Array Name) (decoder : Term) : TermElabM (Array Command) := do
+  let header ← mkHeader ``Nbt.Repr 0 shape.type
+  let target := header.targetType
+  let bs := header.binders
+  let params := header.argNames.map mkIdent
+  let decl := shape.type.name
+  let owner := (privateToUserName? decl).getD decl
+  let mk := mkCIdent ``Nbt.Field.mk
+  let dec ← `(Lean.Parser.Tactic.simpLemma| $decoder:term)
+  let count := Syntax.mkNumLit (toString fields.size)
+  fields.foldlM (init := #[]) fun out field => do
+    let (get, fieldType) ← recordField shape field params
+    let key := quote (label field)
+    let name := `_root_ ++ owner ++ `Nbt ++ .mkSimple (label field)
+    let access := mkIdent name
+    let focus := mkIdent (name ++ `focus)
+    let lval ← `(Lean.Parser.Term.structInstLVal| $(mkIdent field):ident)
+    let set ← `(fun record value => { record with $lval := value })
+    let law ← `($mk ⟨$key⟩ $get $set (by intro v; cases v; rfl) (by intro v w; rfl) (by intro v w z; rfl)
+      (by
+        intro raw v decoded
+        change $decoder raw = .ok v at decoded
+        simp only [$dec] at decoded
+        obtain ⟨fs, read, result⟩ := bindOk decoded
+        iterate $count (obtain ⟨_, _, result⟩ := bindOk result)
+        cases result
+        exact ⟨fs, read, by assumption⟩)
+      (by
+        intro raw raw' value v w fs fs' before after replaced decoded word
+        change $decoder raw = .ok v at decoded
+        change $decoder raw' = .ok _
+        simp only [$dec] at decoded
+        obtain ⟨table, read, result⟩ := bindOk decoded
+        have agree : table = fs := Except.ok.inj (read.symm.trans before)
+        subst table
+        iterate $count (obtain ⟨_, _, result⟩ := bindOk result)
+        cases result
+        have written : @Decode.field $fieldType Nbt.Repr.toFromNbt fs' $key = .ok w :=
+          @fieldLookup _ Nbt.Repr.toFromNbt _ _ _ _ (by rw [replaced]; simp) word
+        have kept (k : String) (different : k ≠ $key) {T : Type} [Nbt.Repr T] :
+            @Decode.field T Nbt.Repr.toFromNbt fs' k = @Decode.field T Nbt.Repr.toFromNbt fs k :=
+          @fieldCongr _ Nbt.Repr.toFromNbt _ _ _ (by rw [replaced]; simp [different])
+        simp [$dec, after, Except.bind, written, kept, *]))
+    let focusDecl ← `(@[inherit_doc Nbt.Field]
+      def $focus:ident $bs:bracketedBinder* : Nbt.Field $target $fieldType := $law)
+    let accessDecl ← `(@[inherit_doc Nbt.Access]
+      def $access:ident $bs:bracketedBinder* {i : Type} : Nbt.Access i $target $fieldType :=
+        Nbt.Access.field $focus)
+    let focusTerm ← `(($focus : Nbt.Field $target $fieldType))
+    let pathEq ← `(@[simp, inherit_doc Nbt.Access]
+      theorem $(mkIdent (name ++ `access)) $bs:bracketedBinder* {i : Type} :
+          ($access : Nbt.Access i $target $fieldType) = Nbt.Access.field $focusTerm := private_decl% rfl)
+    let keyEq ← `(@[simp, inherit_doc Nbt.Field.key]
+      theorem $(mkIdent (name ++ `key)) $bs:bracketedBinder* : ($focusTerm).key = ⟨$key⟩ := private_decl% rfl)
+    let getEq ← `(@[simp, inherit_doc Nbt.Field.get]
+      theorem $(mkIdent (name ++ `get)) $bs:bracketedBinder* (v : $target) : ($focusTerm).get v = $get v := private_decl% rfl)
+    let setEq ← `(@[simp, inherit_doc Nbt.Field.set]
+      theorem $(mkIdent (name ++ `set)) $bs:bracketedBinder* (v : $target) (x : $fieldType) :
+          ($focusTerm).set v x = $set v x := private_decl% rfl)
+    pure (out ++ #[focusDecl, accessDecl, pathEq, keyEq, getEq, setEq])
+
 private meta def deriveRepr (names : Array Name) : CommandElabM Bool := do
   for name in names do
     let shape ← liftTermElabM (inspect name)
@@ -212,28 +290,7 @@ private meta def deriveRepr (names : Array Name) : CommandElabM Bool := do
               Std.HashMap.mem_insertIfNew, Nbt.Repr.roundTrip]))
     elabCommand command
     if let some fields := shape.fields then
-      let generated ← liftTermElabM do
-        let header ← mkHeader ``Nbt.Repr 0 shape.type
-        let target := header.targetType
-        let bs := header.binders
-        let params := header.argNames.map mkIdent
-        let enc ← `(Lean.Parser.Tactic.simpLemma| $(definitions[0]!):term)
-        let dec ← `(Lean.Parser.Tactic.simpLemma| $(definitions[1]!):term)
-        let encode := definitions[0]!
-        let mk := mkCIdent ``Nbt.Field.mk
-        fields.mapM fun field => do
-          let (f, fieldType) ← recordField shape field params
-          let owner := (privateToUserName? name).getD name
-          let name := mkIdent (`_root_ ++ owner ++ `Nbt ++ .mkSimple (label field))
-          `(def $name:ident $bs:bracketedBinder* {i : Type} : Nbt.Access i $target $fieldType :=
-            Nbt.Access.field ($mk ⟨$(quote (label field))⟩ $f (by
-              intro v
-              change (Decode.record ($encode v) >>= fun fs => @Decode.field _ Nbt.Repr.toFromNbt fs $(quote (label field))) = Except.ok ($f v)
-              cases v
-              simp [$enc, $dec, Decode.field, Decode.record, Encode.record,
-                Decode.fields, bind, pure, Except.bind, Except.pure,
-                Std.HashMap.getElem?_insertIfNew, Std.HashMap.getElem_insertIfNew,
-                Std.HashMap.mem_insertIfNew, Nbt.Repr.roundTrip])))
+      let generated ← liftTermElabM (deriveFields shape fields definitions[1]!)
       generated.forM elabCommand
   return true
 

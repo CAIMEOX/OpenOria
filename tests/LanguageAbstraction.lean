@@ -80,6 +80,13 @@ example (decl : IR.Nbt.GlobalDecl) : True := by
     have : IR.Nbt.GlobalDecl := by constructor; constructor
   trivial
 
+example (scope : Verification.Context Unit) : True := by
+  fail_if_success
+    have : Nat := by cases scope; assumption
+  fail_if_success
+    have : (a : ObjTy) → Nat → Option (Verification.Value a) := by cases scope; assumption
+  trivial
+
 @[mcfunction]
 private def identity {r : Region} (x : Val Int32 r) : Prog .pure Int32 r :=
   Prog.pure x

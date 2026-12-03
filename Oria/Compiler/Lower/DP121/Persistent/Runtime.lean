@@ -10,8 +10,8 @@ open Oria Oria.Command Oria.Datapack Oria.Target.DP121 Nbt
 open Oria.Runtime (Config)
 
 /-- Build a scoreboard location in the runtime objective. -/
-public def score (config : Config) (token : SyntaxToken) : Score :=
-  ⟨ScoreHolder.ofToken token, config.objective⟩
+public def score (config : Config) (token : SyntaxToken) (h : OrdinaryName token := by decide) : Score :=
+  ⟨ScoreHolder.ofToken token h, config.objective⟩
 
 private def pResult (config : Config) : Score := score config "#p_result"
 private def pFree (config : Config) : Score := score config "#p_free"

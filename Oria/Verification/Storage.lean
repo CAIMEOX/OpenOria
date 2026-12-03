@@ -25,16 +25,30 @@ public structure StorageKey where
 @[expose] public def StorageKey.ofGlobal {A : Type} [Nbt.Repr A] (g : Nbt.Global A) : StorageKey :=
   ⟨g.definition.ref.storage, g.definition.ref.path⟩
 
-/-- State of registered native storage, with a separate client-defined world component. -/
+/-- Pack-relative score identity shared by lowering, alias analysis and the logical store. -/
+public abbrev ScoreKey := IR.Score.Key
+
+/-- Initialized native state of a pack. Mutable managed scores have total word
+observations, independently of registered NBT documents and the client world. -/
 public structure Store (W : Type := Unit) where
   /-- The native tag at each registered document root. -/
   docs : StorageKey → Option Nbt.Any
   /-- All additional state abstracted by the application. -/
   world : W
+  /-- Contents of initialized mutable score slots. A client supplies the post-load state. -/
+  scores : ScoreKey → Int32 := fun _ => 0
 
 /-- A raw key replacement updates only one registered document. -/
 @[expose] public def Store.put {W : Type} (s : Store W) (k : StorageKey) (v : Nbt.Any) : Store W :=
   { s with docs := fun p => if p = k then some v else s.docs p }
+
+/-- NBT replacement leaves all score words unchanged. -/
+@[simp] public theorem Store.scores_put {W : Type} (s : Store W) (k : StorageKey) (v : Nbt.Any) :
+    (s.put k v).scores = s.scores := rfl
+
+/-- Updating a physical managed score changes only the cell with this key. -/
+@[expose] public def Store.putScore {W : Type} (s : Store W) (k : ScoreKey) (v : Int32) : Store W :=
+  {s with scores := fun j => if j = k then v else s.scores j}
 
 /-- Read a document using its declared host decoder. Missing and malformed values are absent. -/
 @[expose] public def Store.view {W A : Type} [Nbt.Repr A] (s : Store W) (g : Nbt.Global A) : Option A :=
@@ -68,6 +82,20 @@ public theorem Store.Preserves.refl {W : Type} (privateDoc : StorageKey → Prop
 public theorem Store.Preserves.view_eq {W A : Type} [Nbt.Repr A] {privateDoc : StorageKey → Prop}
     {s t : Store W} {g : Nbt.Global A} (h : s.Preserves privateDoc t) (protectedDoc : privateDoc (.ofGlobal g)) :
     t.view g = s.view g := by simp [Store.view, h _ protectedDoc]
+
+/-- A resumption relation protects the contents of a selected set of score cells.
+The caller chooses private cells independently of its NBT and world policies. -/
+@[expose] public def Store.PreservesScores {W : Type} (owned : ScoreKey → Prop) (s t : Store W) : Prop :=
+  ∀ k, owned k → t.scores k = s.scores k
+
+/-- An unchanged store respects every score ownership policy. -/
+public theorem Store.PreservesScores.refl {W : Type} (owned : ScoreKey → Prop) (s : Store W) :
+    s.PreservesScores owned s := fun _ _ => rfl
+
+/-- Protected scores retain their contents along a sequence of permitted resumes. -/
+public theorem Store.PreservesScores.trans {W : Type} {owned : ScoreKey → Prop} {s t u : Store W}
+    (st : s.PreservesScores owned t) (tu : t.PreservesScores owned u) : s.PreservesScores owned u :=
+  fun k h => (tu k h).trans (st k h)
 
 private def field (fs : Nbt.Fields) (k : Nbt.Key) : Option Nbt.Any := (Nbt.Decode.fields fs)[k.text]?
 
@@ -445,29 +473,35 @@ public theorem Store.select_replace_disjoint {W : Type} {s t : Store W} {k : Sto
     change ((s.put k changed).docs k >>= getPath read) = (s.docs k >>= getPath read)
     simpa [Store.put] using children_frame different eq)
 
-/-- A write at one path leaves the world component and all disjoint selections alone. -/
-@[expose] public def Store.Frames {W : Type} (s t : Store W) (k : StorageKey) (p : Selection) : Prop :=
-  t.world = s.world ∧ ∀ j q, (j ≠ k ∨ Disjoint q p) → t.select j q = s.select j q
+/-- Effects of a write confined to one native document path. -/
+public structure Store.Frames {W : Type} (s t : Store W) (k : StorageKey) (p : Selection) : Prop where
+  /-- The client world is unchanged. -/
+  world : t.world = s.world
+  /-- Every disjoint document selection is unchanged. -/
+  selections : ∀ j q, (j ≠ k ∨ Disjoint q p) → t.select j q = s.select j q
+  /-- The score store is unchanged. -/
+  scores : t.scores = s.scores
 
 /-- A state that did not change preserves every selection. -/
 public theorem Store.Frames.refl {W : Type} (s : Store W) (k : StorageKey) (p : Selection) :
-    s.Frames s k p := ⟨rfl, fun _ _ _ => rfl⟩
+    s.Frames s k p := ⟨rfl, fun _ _ _ => rfl, rfl⟩
 
 /-- Package the frame of a successful replacement for use in a postcondition. -/
 public theorem Store.frames_replace {W : Type} {s t : Store W} {k : StorageKey} {p : Selection}
     {v : Nbt.Any} (h : s.replace k p v = some t) : s.Frames t k p := private_decl% (by
-  refine ⟨?_, ?_⟩
-  · change (putPath p (s.docs k) v).map (s.put k) = some t at h
+  have fixed : t.world = s.world ∧ t.scores = s.scores := by
+    change (putPath p (s.docs k) v).map (s.put k) = some t at h
     cases step : putPath p (s.docs k) v with
     | none => simp [step] at h
     | some w =>
-      have : s.put k w = t := by simpa [step] using h
-      subst t; rfl
-  · intro j q different
-    by_cases other : j ≠ k
-    · exact Store.select_replace_other h other q
-    · obtain rfl : j = k := Classical.not_not.mp other
-      exact Store.select_replace_disjoint h (different.resolve_left other))
+      have eq : s.put k w = t := by simpa [step] using h
+      subst t; exact ⟨rfl, rfl⟩
+  refine ⟨fixed.1, ?_, fixed.2⟩
+  intro j q different
+  by_cases other : j ≠ k
+  · exact Store.select_replace_other h other q
+  · obtain rfl : j = k := Classical.not_not.mp other
+    exact Store.select_replace_disjoint h (different.resolve_left other))
 
 /-- Decode a selected native tag with its typed representation. -/
 @[expose] public def decodeView {a : Type} [Nbt.Repr a] (value : Option Nbt.Any) : Option a :=
@@ -842,6 +876,9 @@ private def writeValue {as : List ObjTy} (v : IR.Nbt.Write (Scope.Var Unit as .i
 
 private def globalMemory {W : Type} {g : Grade} {as : List ObjTy} {a : ObjTy} :
     MemoryOp g as a → Args Value as → Action (Store W) (Value a)
+  | .scoreRead (mode := .constant) slot, .nil => pure (.i32 slot.value)
+  | .scoreRead (mode := .mutable) slot, .nil => ofState (fun s => (.ok (.i32 (s.scores slot.key)), s))
+  | .scoreWrite slot, .cons (.i32 v) .nil => ofState (fun s => (.ok .unit, s.putScore slot.key v))
   | .nbt (.inspectRef (.global root) p test), xs => Store.readAction (fromRef root) (resolve p xs) test
   | .nbt (.putRef (.global root) p v append), xs =>
     (if append then Store.appendAction else Store.writeAction) (fromRef root) (resolve p xs) (writeValue v xs)
@@ -850,7 +887,7 @@ private def globalMemory {W : Type} {g : Grade} {as : List ObjTy} {a : ObjTy} :
     Store.copyAction (fromRef dst) (fromRef src) (resolve dp xs) (resolve sp xs) append
   | _, _ => unavailable
 
-/-- Interpret singular typed global storage and use the given environment transition
+/-- Interpret initialized scores and singular typed global storage using the given environment transition
 relation for both cooperative checkpoints and forced yields. The rely relation can
 preserve entire documents or retain individual typed invariants on shared storage. -/
 public def Store.model {W : Type} (rely : Store W → Store W → Prop) : Model (Store W) :=
@@ -860,5 +897,17 @@ public def Store.model {W : Type} (rely : Store W → Store W → Prop) : Model 
 @[simp] public theorem Store.model_resume {W : Type} (rely : Store W → Store W → Prop) (forced : Bool)
     (s t : Store W) : (Store.model rely).resume forced s t ↔ rely s t :=
   private_decl% Iff.rfl
+
+/-- The registered-store interpreter reads a mutable word in its current state. -/
+public theorem Store.satisfies_readScore {W : Type} (rely : Store W → Store W → Prop)
+    (slot : IR.Score.Slot .mutable) (Q : Std.Do.PostCond (Value .i32) (Shape (Store W))) (s : Store W) :
+    Satisfies ((Store.model rely).memory (.scoreRead slot) .nil) Q s ↔ (Q.1 (.i32 (s.scores slot.key)) s).down :=
+  private_decl% Iff.rfl
+
+/-- The registered-store interpreter performs a single total word replacement. -/
+public theorem Store.satisfies_putScore {W : Type} (rely : Store W → Store W → Prop)
+    (slot : IR.Score.Slot .mutable) (v : Int32) (Q : Std.Do.PostCond (Value .unit) (Shape (Store W))) (s : Store W) :
+    Satisfies ((Store.model rely).memory (.scoreWrite slot) (.cons (.i32 v) .nil)) Q s ↔
+      (Q.1 .unit (s.putScore slot.key v)).down := private_decl% Iff.rfl
 
 end Oria.Verification

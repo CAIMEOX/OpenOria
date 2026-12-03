@@ -51,6 +51,24 @@ public inductive Source (as : List ObjTy) where
   | .value _ path => ⟨(path.map (·.requirements)).getD Req.none, Eff.failure⟩
   | .reference _ _ => readGrade
 
+/-- External write target with its native quota classification. The storage grammar's fixed
+leading terminal is independent of its key, path and macro holes. -/
+public structure WriteTarget (as : List ObjTy) where
+  private mk ::
+  fragment : Fragment as
+  cost : Option Nat
+
+/-- Classify the structured target once while building the memory primitive. Only a
+literal storage receiver admits the single-executor bound. -/
+@[expose] public def WriteTarget.ofFragment {as : List ObjTy} (f : Fragment as) : WriteTarget as :=
+  private_decl% ⟨f, match f.segments with
+      | .token head :: .space :: _ => if head.text = "storage" then some 1 else none
+      | _ => none⟩
+
+/-- The cost classification preserves the original command argument and its context. -/
+@[simp] public theorem WriteTarget.fragment_ofFragment {as : List ObjTy} (f : Fragment as) :
+    (ofFragment f).fragment = f := private_decl% rfl
+
 /-- Native snapshots and typed mutable documents use the existing memory telescope. -/
 public inductive Op : List ObjTy → ObjTy → Type where
   | newRef (schema : Oria.Nbt.Schema) : Oria.Nbt.Any → Op [] (.nbtRef schema)
@@ -67,14 +85,14 @@ public inductive Op : List ObjTy → ObjTy → Type where
       Base as → Path (Scope.Var Unit as .i32) →
       Base as → Path (Scope.Var Unit as .i32) → (append : Bool) → Op as .unit
   | exportRef {as : List ObjTy} :
-      Base as → Path (Scope.Var Unit as .i32) → Fragment as → Fragment as → Op as .unit
+      Base as → Path (Scope.Var Unit as .i32) → WriteTarget as → Fragment as → Op as .unit
   | literal {t : Oria.Nbt.Tag} : Oria.Nbt.Value t → Op [] (.nbt (some t))
   | integer : Op [.i32] (.nbt (some .int))
   | forget {t : Option Oria.Nbt.Tag} : Op [.nbt t] (.nbt none)
   | number {t : Option Oria.Nbt.Tag} : Op [.nbt t] .i32
   | read {as : List ObjTy} : (mode : ReadMode) → Source as → Op as (.nbt mode.tag)
   | write {as : List ObjTy} {t : Option Oria.Nbt.Tag} :
-      Fragment as → Fragment as → Scope.Var Unit as (.nbt t) → Op as .i32
+      WriteTarget as → Fragment as → Scope.Var Unit as (.nbt t) → Op as .i32
 
 /-- Native NBT primitives return one pointer or a success/payload pair. -/
 @[expose] public def Op.width {as : List ObjTy} {a : ObjTy} : Op as a → Nat
@@ -89,13 +107,13 @@ public inductive Op : List ObjTy → ObjTy → Type where
   | .inspectValue .. => .failure
   | .copyRef .. => copyGrade
   | .exportRef _ _ target path =>
-      ⟨target.requirements ||| path.requirements,
+      ⟨target.fragment.requirements ||| path.requirements,
         Eff.memoryRead ||| Eff.world ||| Eff.scoreboardRead ||| Eff.random ||| Eff.failure⟩
   | .literal _ | .integer | .forget => .pure
   | .number => .failure
   | .read _ source => source.grade
   | .write target path _ =>
-      ⟨target.requirements ||| path.requirements,
+      ⟨target.fragment.requirements ||| path.requirements,
         Eff.world ||| Eff.scoreboardRead ||| Eff.random ||| Eff.failure⟩
 
 /-- Native locations used by this operation, for registration checking during collection. -/

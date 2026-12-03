@@ -82,22 +82,41 @@ Fails if the target cannot be modified or the merge leaves it unchanged. The com
 is supplied at construction time; use modify or write for dynamic values. -/
 public def merge (target : DataTarget) (value : Nbt.Value .compound) :
     Prog (grade target) Int32 := by
-  simpa [Eff.failure, Grade.seq, Grade.failure, grade, DataTarget.requirements, Oria.Command.Call.grade,
-    Oria.Command.Call.requirements, Oria.Command.Ref.call,
-    Command.Declarations.dataMerge, Req.none] using
-    (Oria.Command.emit <| Command.Declarations.dataMerge.call <|
-      .cons (Oria.Command.encode target) <|
-        .cons (Oria.Command.encode (⟨.compound, value⟩ : Nbt.Any)) .nil)
+  match target with
+  | .storage id =>
+    simpa [Eff.failure, Grade.seq, Grade.failure, grade, Oria.Command.Call.grade,
+      Oria.Command.Call.requirements, Oria.Command.Ref.call,
+      Command.Declarations.dataMergeStorage, Oria.Command.EncodedArgs.requirements, Oria.Command.EncodedArg.requirements, Args.foldl,
+      Req.none] using
+      (Oria.Command.emit <| Command.Declarations.dataMergeStorage.call <|
+        .cons (Oria.Command.encode id) <|
+          .cons (Oria.Command.encode (⟨.compound, value⟩ : Nbt.Any)) .nil)
+  | target =>
+    simpa [Eff.failure, Grade.seq, Grade.failure, grade, DataTarget.requirements, Oria.Command.Call.grade,
+      Oria.Command.Call.requirements, Oria.Command.Ref.call,
+      Command.Declarations.dataMerge, Req.none] using
+      (Oria.Command.emit <| Command.Declarations.dataMerge.call <|
+        .cons (Oria.Command.encode target) <|
+          .cons (Oria.Command.encode (⟨.compound, value⟩ : Nbt.Any)) .nil)
 
 /-- Remove the selected nodes and return the removal count. Fails if no nodes are removed
 or the target cannot be modified. -/
 public def remove (target : DataTarget) (path : Nbt.Path Scalar (Nbt.Value .compound)) :
     Prog (grade target) Int32 := by
-  simpa [Eff.failure, Grade.seq, Grade.failure, grade, DataTarget.requirements, Oria.Command.Call.grade,
-    Oria.Command.Call.requirements, Oria.Command.Ref.call,
-    Command.Declarations.dataRemove, Req.none] using
-    (Oria.Command.emit <| Command.Declarations.dataRemove.call <|
-      .cons (Oria.Command.encode target) <| .cons (Oria.Command.encode path) .nil)
+  match target with
+  | .storage id =>
+    simpa [Eff.failure, Grade.seq, Grade.failure, grade, Oria.Command.Call.grade,
+      Oria.Command.Call.requirements, Oria.Command.Ref.call,
+      Command.Declarations.dataRemoveStorage, Oria.Command.EncodedArgs.requirements, Oria.Command.EncodedArg.requirements, Args.foldl,
+      Req.none] using
+      (Oria.Command.emit <| Command.Declarations.dataRemoveStorage.call <|
+        .cons (Oria.Command.encode id) <| .cons (Oria.Command.encode path) .nil)
+  | target =>
+    simpa [Eff.failure, Grade.seq, Grade.failure, grade, DataTarget.requirements, Oria.Command.Call.grade,
+      Oria.Command.Call.requirements, Oria.Command.Ref.call,
+      Command.Declarations.dataRemove, Req.none] using
+      (Oria.Command.emit <| Command.Declarations.dataRemove.call <|
+        .cons (Oria.Command.encode target) <| .cons (Oria.Command.encode path) .nil)
 
 /--
 Perform a native NBT modification using a value, existing NBT, string slice, or number
@@ -119,12 +138,22 @@ example (n : Val Int32) := Data.modify (.storage "demo:state") (.key "points")
 -/
 public def modify (target : DataTarget) (path : Nbt.Path Scalar (Nbt.Value .compound)) (op : DataOp) (source : DataSource) :
     Prog (grade target source.requirements) Int32 := by
-  simpa [Eff.failure, Grade.seq, Grade.failure, grade, DataTarget.requirements, DataSource.requirements, Oria.Command.Call.grade,
-    Oria.Command.Call.requirements, Oria.Command.Ref.call,
-    Command.Declarations.dataModify, Req.none] using
-    (Oria.Command.emit <| Command.Declarations.dataModify.call <|
-      .cons (Oria.Command.encode target) <| .cons (Oria.Command.encode path) <|
-      .cons (Oria.Command.encode op) <| .cons (Oria.Command.encode source) .nil)
+  match target with
+  | .storage id =>
+    simpa [Eff.failure, Grade.seq, Grade.failure, grade, Oria.Command.Call.grade,
+      Oria.Command.Call.requirements, Oria.Command.Ref.call,
+      Command.Declarations.dataModifyStorage, DataSource.requirements, Oria.Command.EncodedArgs.requirements, Oria.Command.EncodedArg.requirements, Args.foldl,
+      Req.none] using
+      (Oria.Command.emit <| Command.Declarations.dataModifyStorage.call <|
+        .cons (Oria.Command.encode id) <| .cons (Oria.Command.encode path) <|
+        .cons (Oria.Command.encode op) <| .cons (Oria.Command.encode source) .nil)
+  | target =>
+    simpa [Eff.failure, Grade.seq, Grade.failure, grade, DataTarget.requirements, DataSource.requirements, Oria.Command.Call.grade,
+      Oria.Command.Call.requirements, Oria.Command.Ref.call,
+      Command.Declarations.dataModify, Req.none] using
+      (Oria.Command.emit <| Command.Declarations.dataModify.call <|
+        .cons (Oria.Command.encode target) <| .cons (Oria.Command.encode path) <|
+        .cons (Oria.Command.encode op) <| .cons (Oria.Command.encode source) .nil)
 
 /-- Copy exactly one complete NBT value into an immutable snapshot. Zero or multiple
 matches fail. A whole list counts as one value; omitting the path copies the root compound.

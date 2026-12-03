@@ -106,7 +106,7 @@ namespace Op
 @[expose] public def support {Γ : List ObjTy} {g : Grade} {a : ObjTy} : Op Γ g a → Support Γ
   | .copy value => value.support
   | .unary _ value => value.support
-  | .binary _ left right | .division left right => left.support.combine right.support
+  | .binary _ left right | .divRem _ left right => left.support.combine right.support
   | .construct _ arguments => supportArgs arguments
   | .call _ arguments => supportArgs arguments
   | .checkpoint _ => .empty

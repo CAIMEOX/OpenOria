@@ -17,7 +17,6 @@ scoreboard players set #continued execute.oria 1
 return 0
 
 data/execute/function/__oria/m1/b0.mcfunction
-scoreboard players set #r0 execute.oria 0
 execute store success score #r0 execute.oria run scoreboard players operation #before execute.oria += #one execute.oria
 execute unless score #r0 execute.oria matches 1 run return run function execute:__oria/m1/b2
 execute as @e[type=minecraft:marker,tag=oria_execute] run function execute:__oria/m2/b0
@@ -28,21 +27,16 @@ data/execute/function/__oria/m1/b2.mcfunction
 return 0
 
 data/execute/function/__oria/m10/b0.mcfunction
-scoreboard players set #s2 execute.oria 0
-scoreboard players set #r1 execute.oria 0
 execute store success score #s2 execute.oria run execute store result score #r1 execute.oria run scoreboard players get @s execute.oria
 execute store result storage execute:runtime "stack"[-1]."locals"[0] int 1 run scoreboard players get #s2 execute.oria
 scoreboard players operation #s0 execute.oria = #s2 execute.oria
 execute unless score #s0 execute.oria matches 1 run return run function execute:__oria/m10/b5
 scoreboard players operation #r0 execute.oria += #r1 execute.oria
 execute store result storage execute:runtime "macro"."p0" int 1 run scoreboard players get #r0 execute.oria
-scoreboard players set #r1 execute.oria 0
 execute store success score #r1 execute.oria run function execute:__oria/m10/b1/i1/macro with storage execute:runtime "macro"
 execute unless score #r1 execute.oria matches 1 run return run function execute:__oria/m10/b5
-scoreboard players set #r1 execute.oria 0
 execute store success score #r1 execute.oria run scoreboard players operation #count execute.oria += #one execute.oria
 execute unless score #r1 execute.oria matches 1 run return run function execute:__oria/m10/b5
-scoreboard players set #r1 execute.oria 0
 execute store success score #r1 execute.oria run scoreboard players set #seed execute.oria 999
 execute unless score #r1 execute.oria matches 1 run return run function execute:__oria/m10/b5
 scoreboard players set #ret0 execute.oria 1
@@ -102,8 +96,6 @@ function execute:__oria/m9/b0
 return 0
 
 data/execute/function/__oria/m9/b0.mcfunction
-scoreboard players set #r1 execute.oria 0
-scoreboard players set #r0 execute.oria 0
 execute store success score #r1 execute.oria run execute store result score #r0 execute.oria run scoreboard players get #seed execute.oria
 execute unless score #r1 execute.oria matches 1 run return run function execute:__oria/m1/b2
 data modify storage execute:runtime "stack" append value {"locals":[0],"saved":[0],"result":[]}

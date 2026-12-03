@@ -13,9 +13,10 @@ private structure Carrier (K : Type u) (A : Type v) where
   wrap : (k : K) → A → type k
   unwrap : (k : K) → type k → A
   roundTrip : ∀ k a, unwrap k (wrap k a) = a
+  restore : ∀ k a, wrap k (unwrap k a) = a
 
 private opaque carrier (K : Type u) (A : Type v) : Carrier K A :=
-  ⟨fun _ => A, fun _ => id, fun _ => id, fun _ _ => rfl⟩
+  ⟨fun _ => A, fun _ => id, fun _ => id, fun _ _ => rfl, fun _ _ => rfl⟩
 
 /-- An abstract carrier indexed by a semantic identity. Its representation operations
 are available only to modules that explicitly import the implementation. -/
@@ -33,5 +34,8 @@ set_option backward.privateInPublic true in
 private theorem Sealed.get_mk {K : Type u} {k : K} {A : Type v} (a : A) :
     (Sealed.mk a : Sealed k A).get = a :=
   (carrier K A).roundTrip k a
+
+private theorem Sealed.mk_get {K : Type u} {k : K} {A : Type v} (a : Sealed k A) :
+    Sealed.mk a.get = a := (carrier K A).restore k a
 
 end Oria

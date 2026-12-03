@@ -1,6 +1,6 @@
 module
 
-public import Oria.IR.Common.Signature
+public import Oria.IR.Common.TypeFormat
 public import Oria.IR.Common.Memory
 public import Oria.Command.Pretty
 public import Init.Data.Format.Basic
@@ -8,37 +8,6 @@ public import Init.Data.Format.Basic
 namespace Oria
 
 open Std Std.Format
-
-private def applied (name : String) (args : List Format) : Format :=
-  if args.isEmpty then name
-  else group (name ++ "[" ++ nest 2 (joinSep args ("," ++ line)) ++ "]")
-
-mutual
-  private def formatType : ObjTy → Format
-    | .unit => "Unit"
-    | .bool => "Bool"
-    | .i32 => "I32"
-    | .nbt t => applied "Nbt" [repr t]
-    | .nbtRef s => applied "NbtRef" [repr s]
-    | .option a => applied "Option" [formatType a]
-    | .ref a => applied "Ref" [formatType a]
-    | .data id => formatId id
-  termination_by a => sizeOf a
-
-  private def formatId : TypeId → Format
-    | ⟨name, args⟩ => applied name.toString (formatTypes args)
-  termination_by id => sizeOf id
-
-  private def formatTypes : List ObjTy → List Format
-    | [] => []
-    | a :: as => formatType a :: formatTypes as
-  termination_by as => sizeOf as
-end
-
-public def ObjTy.format (a : ObjTy) : Format := private_decl% formatType a
-
-public def Grade.format (grade : Grade) : Format :=
-  "!{" ++ s!"req={grade.req.toNat}, eff={grade.eff.toNat}" ++ "}"
 
 private def nbtFragment {as : List ObjTy} (fragment : IR.Nbt.Fragment as) : Format :=
   fragment.formatWith (fun x => "$" ++ toString x.index.val)
@@ -77,16 +46,18 @@ public def IR.MemoryOp.format {g : Grade} {as : List ObjTy} {a : ObjTy} : IR.Mem
             nest 2 (line ++ nbtWrite value))
       | .clearRef base path => "nbt.clear " ++ nbtBase base ++ nbtPath path
       | .copyRef a dst b src _ => "nbt.copy " ++ nbtBase a ++ nbtPath dst ++ " " ++ nbtBase b ++ nbtPath src
-      | .exportRef _ _ target path => "nbt.export " ++ nbtFragment target ++ " " ++ nbtFragment path
+      | .exportRef _ _ target path => "nbt.export " ++ nbtFragment target.fragment ++ " " ++ nbtFragment path
       | .literal value => "nbt.literal " ++ value.formatSnbt
       | .integer => "nbt.integer"
       | .forget => "nbt.forget"
       | .number => "nbt.number"
       | .read .one source => "nbt.readOne " ++ nbtSource source
       | .read .all source => "nbt.readAll " ++ nbtSource source
-      | .write target path value => group ("nbt.write " ++ nbtFragment target ++
+      | .write target path value => group ("nbt.write " ++ nbtFragment target.fragment ++
           nest 2 (line ++ nbtFragment path ++ line ++ "$" ++ toString value.index.val))
   | .persist => "persist"
+  | .scoreRead slot => "score.read " ++ slot.key.format
+  | .scoreWrite slot => "score.write " ++ slot.key.format
   | .rootGet ref => "root.get " ++ ref.name.toString
   | .rootSet ref => "root.set " ++ ref.name.toString
   | .refNew => "ref.new"

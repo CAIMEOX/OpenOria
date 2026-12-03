@@ -23,8 +23,8 @@ data/entitytest/function/__oria/m14/b0/i1/macro.mcfunction
 $return run summon minecraft:pig ~0 ~0 ~0 $(p0)
 
 data/entitytest/function/__oria/m14/b0/i1/macro/arg0.mcfunction
-$execute if score #read_space entitytest.oria matches 0 run data modify storage entitytest:runtime "macro"."p0" set from storage entitytest:runtime "arena"[$(p0)]."value"
-$execute if score #read_space entitytest.oria matches 1 run data modify storage entitytest:runtime "macro"."p0" set from storage entitytest:persistent "slots"[$(p0)]."value"
+$execute unless score #read_space entitytest.oria matches 1.. run data modify storage entitytest:runtime "macro"."p0" set from storage entitytest:runtime "arena"[$(p0)]."value"
+$execute if score #read_space entitytest.oria matches 1.. run data modify storage entitytest:runtime "macro"."p0" set from storage entitytest:persistent "slots"[$(p0)]."value"
 
 data/entitytest/function/__oria/m15/b0.mcfunction
 execute store success score #s2 entitytest.oria run execute store result score #s3 entitytest.oria run summon minecraft:marker

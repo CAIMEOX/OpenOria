@@ -52,7 +52,7 @@ end Atom
 
 /-- Typed primitive operations whose arguments and command holes all inhabit `Γ`. -/
 public inductive Op (Γ : List ObjTy) : Grade → ObjTy → Type where
-  | division : Atom Γ .i32 → Atom Γ .i32 → Op Γ .failure .i32
+  | divRem : DivOp → Atom Γ .i32 → Atom Γ .i32 → Op Γ .failure .i32
   | checkpoint : (forced : Bool) → Op Γ .suspension .unit
   | copy {a : ObjTy} : Atom Γ a → Op Γ .pure a
   | unary {a b : ObjTy} : UnaryOp a b → Atom Γ a → Op Γ .pure b
@@ -76,7 +76,7 @@ namespace Op
     (operation : Op Γ g a)
     (f : ∀ {a}, Atom Γ a → Atom Δ a) : Op Δ g a :=
   match operation with
-  | .division left right => .division (f left) (f right)
+  | .divRem op left right => .divRem op (f left) (f right)
   | .checkpoint forced => .checkpoint forced
   | .copy value => .copy (f value)
   | .unary operator value => .unary operator (f value)
@@ -119,7 +119,7 @@ private theorem execute_heq {Γ : List ObjTy} {params : List ObjTy} {g : Grade}
 @[simp] public theorem rename_id {Γ : List ObjTy} {g : Grade} {a : ObjTy} (operation : Op Γ g a) :
     operation.rename (Scope.Renaming.id Unit Γ) = operation := by
   cases operation with
-  | division left right => simp [rename, map]
+  | divRem op left right => simp [rename, map]
   | checkpoint forced => simp [rename, map]
   | copy value => simp [rename, map]
   | unary operator value => simp [rename, map]
@@ -155,7 +155,7 @@ private theorem execute_heq {Γ : List ObjTy} {params : List ObjTy} {g : Grade}
     (σ : Scope.Renaming Unit Unit Δ Ε) :
     (operation.rename ρ).rename σ = operation.rename (σ.comp ρ) := by
   cases operation with
-  | division left right => simp [rename, map]
+  | divRem op left right => simp [rename, map]
   | checkpoint forced => simp [rename, map]
   | copy value => simp [rename, map]
   | unary operator value => simp [rename, map]

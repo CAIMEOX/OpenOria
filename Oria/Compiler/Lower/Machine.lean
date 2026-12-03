@@ -102,8 +102,8 @@ private def operation {Γ : List ObjTy} {n : Nat} {g : Grade} {a : ObjTy}
       Build table source layout result (IR.Machine.Body (IR.Machine.signatures table source) layout result m)) :
     Build table source layout result (IR.Machine.Body (IR.Machine.signatures table source) layout result n) :=
   match op with
-  | .division l r =>
-      define frame (.division (atom frame l)[0] (atom frame r)[0]) fun frame values =>
+  | .divRem op l r =>
+      define frame (.divRem op (atom frame l)[0] (atom frame r)[0]) fun frame values =>
         yield (some values[0]) frame #v[values[1]]
   | .checkpoint forced => define frame (.checkpoint forced) (yield none)
   | .copy value => (yield none) frame (atom frame value)
@@ -112,6 +112,8 @@ private def operation {Γ : List ObjTy} {n : Nat} {g : Grade} {a : ObjTy}
   | .binary .add l r => define frame (.binary .add (atom frame l)[0] (atom frame r)[0]) (yield none)
   | .binary .sub l r => define frame (.binary .sub (atom frame l)[0] (atom frame r)[0]) (yield none)
   | .binary .mul l r => define frame (.binary .mul (atom frame l)[0] (atom frame r)[0]) (yield none)
+  | .binary .min l r => define frame (.binary .min (atom frame l)[0] (atom frame r)[0]) (yield none)
+  | .binary .max l r => define frame (.binary .max (atom frame l)[0] (atom frame r)[0]) (yield none)
   | .binary .le l r => define frame (.binary .le (atom frame l)[0] (atom frame r)[0]) (yield none)
   | .binary .lt l r => define frame (.binary .lt (atom frame l)[0] (atom frame r)[0]) (yield none)
   | .binary .eq l r => define frame (.binary .eq (atom frame l)[0] (atom frame r)[0]) (yield none)
@@ -184,6 +186,9 @@ private def operation {Γ : List ObjTy} {n : Nat} {g : Grade} {a : ObjTy}
                 let (flag, values) := unpackResult op.grade.canFail (same ▸ result)
                 yield flag frame values
               else throw (.unsupportedMachineLowering ctx.source))
+      | .scoreRead (mode := .constant) slot, .nil => (yield none) frame #v[.lit slot.value]
+      | .scoreRead (mode := .mutable) slot, .nil => define frame (.scoreGet slot.key) (yield none)
+      | .scoreWrite slot, .cons v .nil => define frame (.scoreSet slot.key (atom frame v)[0]) (yield none)
       | .persist (a := a), .cons value .nil =>
           let values := atom frame value
           let existingRef := match a with | .ref _ => true | _ => false

@@ -4,6 +4,7 @@ public import Oria.Compiler.Analysis.Liveness
 public import Oria.Compiler.RegAlloc.LinearScan
 public import Oria.Diagnostic
 import Oria.IR.Machine.Transform
+import Oria.Compiler.RegAlloc.Coalesce
 import Lean.Util.SCC
 
 namespace Oria.RegAlloc
@@ -195,80 +196,124 @@ private def clobbers {source : Oria.Program.ClosedProgram} {registers : Nat}
         changed := true
   return values
 
--- Placement preferences carry no correctness evidence: interval validation and
--- the final clobber/save analysis check the selected assignment independently.
-private def affinities {source : Oria.Program.ClosedProgram} {registers : Nat}
-    (program : Machine.Program source) (demand : Analysis.Demand.Info program)
-    (i : Fin (Machine.signatures program.table source).length)
-    (seed : FunctionPlan program demand registers i) : Array (List (Nat × Fin registers)) := Id.run do
-  let d := program.definitionAt i
-  let home (block : Fin d.layout.length) (id : Nat) : Option (Fin registers) := do
-    let some (.reg r) ← (seed.blocks.get block).assignment.homes.toArray[id]? | none
-    pure r
-  let mut hints := Array.replicate d.layout.length []
-  for p in List.finRange d.layout.length do
-    let ⟨_, exit⟩ := (d.blocks.get p).exit
-    let (_, edges) := (exit.traverse Atom.var (fun e => do
-      modify (e :: ·)
-      pure e) : StateM _ _).run []
-    for e in edges do
-      for j in List.finRange e.arity do
-        if let .var v := e.values[j] then
-          let src := Analysis.Machine.number v
-          let dst := e.arity - 1 - j.val
-          if let some r := home e.target.index dst then
-            hints := hints.modify p.val ((src, r) :: ·)
-          if let some r := home p src then
-            hints := hints.modify e.target.index.val ((dst, r) :: ·)
-  for b in List.finRange d.layout.length do
-    let localHints := (d.blocks.get b).foldOps (fun {n m} hints op =>
-      let input : Option (Machine.Atom n) := match op with
-        | .binary .add l _ | .binary .sub l _ | .binary .mul l _ | .division l _ => some l
-        | _ => none
-      match input with
-      | some (.var v) =>
-          match home b (Analysis.Machine.number v) with
-          | some r =>
-              let output := match op with | .division .. => 1 | _ => 0
-              (n + m - 1 - output, r) :: hints
-          | none => hints
-      | _ => hints) (hints[b.val]?.getD [])
-    hints := hints.set! b.val localHints
-  return hints
+-- Materialize edge operands once while their typed Machine telescopes are available.
+-- Initial interval coloring and refinement share this single set of transport facts.
+private def copyGraph {source : Oria.Program.ClosedProgram} {k : Nat}
+    (p : Machine.Program source) (demand : Analysis.Demand.Info p)
+    (bases : Data.IndexedVector (fun i => FunctionPlan p demand k i))
+    (i : Fin (signatures p.table source).length) : List Coalesce.Edge × Array (List (Nat × Fin k)) := Id.run do
+  let d := p.definitionAt i
+  let blocks := List.finRange d.layout.length
+  let seed := bases.get i
+  let home (b : Fin d.layout.length) (id : Nat) : Option (Fin k) := do
+    let some (.reg r) ← (seed.blocks.get b).assignment.homes.toArray[id]? | none
+    return r
+  let outgoing := Array.ofFn fun b : Fin d.layout.length =>
+    let ⟨_, exit⟩ := (d.blocks.get b).exit
+    let (_, es) := (exit.traverse Atom.var (fun edge => do modify (edge :: ·); pure edge) : StateM _ _).run []
+    es.map fun e => (e.target.index, (List.finRange e.arity).filterMap fun j =>
+      match e.values[j] with
+      | .var v => some (Analysis.Machine.number v, e.arity-1-j.val)
+      | .lit _ => none)
+  let mut component := Array.replicate d.layout.length 0
+  for (group, id) in (Lean.SCC.scc blocks (fun b => (outgoing[b.val]?.getD []).map Prod.fst)).zipIdx do
+    for b in group do component := component.set! b.val id
+  let mut edges : List Coalesce.Edge := []
+  let mut hints : Array (List (Nat × Fin k)) := Array.replicate d.layout.length []
+  for b in blocks do
+    for (dst, words) in outgoing[b.val]?.getD [] do
+      let weight := if dst == d.entry.index || dst == b then 24
+        else if component[b.val]? == component[dst.val]? then 12 else 4
+      for (fromId, toId) in words do
+        edges := ⟨(dst.val,toId), [.word (b.val,fromId)], weight⟩ :: edges
+        if let some r := home dst toId then hints := hints.modify b.val ((fromId,r) :: ·)
+        if let some r := home b fromId then hints := hints.modify dst.val ((toId,r) :: ·)
+    let (es, hs) := (d.blocks.get b).foldOps (fun {n m} (es, hs) op => Id.run do
+      let peer (arg : Machine.Atom n) := match arg with
+        | .var v => some (Coalesce.Peer.word (b.val, Analysis.Machine.number v))
+        | .lit _ => none
+      let arithmetic (pos : Nat) (left : Machine.Atom n) (other : List (Machine.Atom n)) :=
+        let id := n+m-1-pos
+        let hs := match left with
+          | .var v => (home b (Analysis.Machine.number v)).elim hs (fun r => (id,r) :: hs)
+          | .lit _ => hs
+        let inputs := (left :: other).filterMap peer
+        (if inputs.isEmpty then es else (⟨(b.val,id), inputs, 2⟩ : Coalesce.Edge) :: es, hs)
+      let call {sig : Machine.Signature} (f : Scope.Var Unit (signatures p.table source) sig)
+          (args : Vector (Machine.Atom n) sig.args) := Id.run do
+        let mut result := es
+        let entry := (p.definitionAt f.index).entry.index
+        for j in List.finRange sig.args do
+          if let .var v := args[j] then
+            let dst := sig.args-1-j.val
+            let word := (b.val, Analysis.Machine.number v)
+            if f.index == i then result := ⟨word, [.word (d.entry.index.val,dst)], 16⟩ :: result
+            else if let some (some (.reg r)) := (bases.get f.index |>.blocks.get entry).assignment.homes.toArray[dst]? then
+              result := ⟨word, [.abi r.val], 4⟩ :: result
+        return (result, hs)
+      match op with
+      | .binary .add l r | .binary .mul l r | .binary .min l r | .binary .max l r => return arithmetic 0 l [r]
+      | .binary .sub l _ => return arithmetic 0 l []
+      | .divRem _ l _ => return arithmetic 1 l []
+      | .call f args => return call f args
+      | .execute _ _ f args => return call f args
+      | _ => return (es,hs)) (edges, hints[b.val]?.getD [])
+    edges := es
+    hints := hints.set! b.val hs
+  return (edges.reverse,hints)
 
-private def preferredBaseFunction {source : Oria.Program.ClosedProgram}
-    (program : Machine.Program source)
-    (demand : Analysis.Demand.Info program)
-    (registers : Nat)
-    (seedBases : Data.IndexedVector (fun i => FunctionPlan program demand registers i))
-    (known : Array (BitVec registers))
-    (i : Fin (Machine.signatures program.table source).length) :
-    Except Diagnostic (FunctionPlan program demand registers i) := do
-  let seed := seedBases.get i
-  let affinities := affinities program demand i seed
-  let blocks ← Data.IndexedVector.ofFnM (fun b => do
-    let block := seed.blocks.get b
+private def checkedColors {k : Nat} {ranges : Array (Option Range)} (base : Assignment k ranges)
+    (row : Array (Option Nat)) : Option (Assignment k ranges) := do
+  let homes ← Vector.ofFnM fun i => do
+    match base.homes.get i with
+    | some (.reg _) =>
+      let color ← row[i.val]?.join
+      if h : color < k then pure (some (.reg ⟨color, h⟩)) else none
+    | other => pure other
+  if h : validate ranges base.slots homes = true then
+    some ⟨base.slots, homes, valid_of_validate ranges base.slots homes h⟩
+  else none
+
+private def globalFunction {source : Oria.Program.ClosedProgram} {k : Nat}
+    (p : Machine.Program source) (demand : Analysis.Demand.Info p)
+    (bases : Data.IndexedVector (fun i => FunctionPlan p demand k i)) (known : Array (BitVec k))
+    (i : Fin (signatures p.table source).length) : Except Diagnostic (FunctionPlan p demand k i) := do
+  let initial := bases.get i
+  if k == 0 then return initial
+  let d := p.definitionAt i
+  let (edges, affinities) := copyGraph p demand bases i
+  let inputs := Array.ofFn fun b : Fin d.layout.length =>
+    let block := initial.blocks.get b
+    let calls := block.info.points.toList.filterMap fun point =>
+      if point.callee.isSome then some (point, (callMask p demand bases known point).toNat) else none
+    let across := block.info.ranges.mapIdx fun id _ =>
+      calls.filterMap fun (point, mask) => if point.acrossValue id then some mask else none
+    (⟨block.info.ranges, across⟩ : Coalesce.Block)
+  let blocks : Data.IndexedVector (fun b : Fin d.layout.length => BlockPlan k (d.layout.get b)) ← Data.IndexedVector.ofFnM fun b => do
+    let block := initial.blocks.get b
     let hints := affinities[b.val]?.getD []
-    let cost : Nat → Fin registers → Nat :=
-      fun id register =>
-        let calls := block.info.points.foldl (fun cost point =>
-          if point.acrossValue id &&
-              (callMask program demand seedBases known point).getLsb register then cost + 1
-          else cost) 0
-        calls * (hints.length + 1) +
-          (hints.filter fun (v, preferred) => v == id && register != preferred).length
-    let some assignment := RegAlloc.allocate registers block.info.ranges cost
-      | let position : Fin source.members.size :=
-          ⟨i.val, by simpa [Machine.signatures] using i.isLt⟩
-        throw (.invalidRegisterAllocation source.members[position].source)
-    pure { info := block.info, assignment, saved := #[] })
-  pure {
-    blocks := blocks
-    slots := blockSlots blocks
-    resultOverflow := seed.resultOverflow
-    returns := seed.returns
-    clobbers := 0
-  }
+    let preferred := hints.foldl (fun (hs : Array (List (Fin k))) (v,r) => hs.modify v (r :: ·))
+      (Array.replicate block.info.ranges.size [])
+    let masks := (inputs[b.val]?.map Coalesce.Block.across).getD #[]
+    let scale := hints.length + 1
+    let cost (id : Nat) (r : Fin k) :=
+      let saves := (masks[id]?.getD []).countP (fun m => m.testBit r.val)
+      saves * scale + (preferred[id]?.getD []).countP (· != r)
+    let some assignment := allocate k block.info.ranges cost
+      | throw (.invalidRegisterAllocation source.members[memberPosition p.table source i].source)
+    return {block with assignment}
+  let seed := Array.ofFn fun b : Fin d.layout.length =>
+    (blocks.get b).assignment.homes.toArray.map fun
+      | some (.reg r) => some r.val
+      | _ => none
+  let colors := Coalesce.refine inputs edges seed
+  let blocks ← Data.IndexedVector.ofFnM fun b => do
+    let block := blocks.get b
+    if colors[b.val]? == seed[b.val]? then return block
+    let some assignment := checkedColors block.assignment (colors[b.val]?.getD #[])
+      | throw (.invalidRegisterAllocation source.members[memberPosition p.table source i].source)
+    return {block with assignment}
+  return {initial with blocks, slots := blockSlots blocks}
 
 private def preferredBaseFunctions {source : Oria.Program.ClosedProgram}
     (program : Machine.Program source)
@@ -292,7 +337,7 @@ private def preferredBaseFunctions {source : Oria.Program.ClosedProgram}
     let hint := summarize frozen
     let masks := members.foldl (fun masks i => masks.set! i.val hint) known
     for i in members do
-      bases := bases.set i (← preferredBaseFunction program demand registers frozen masks i)
+      bases := bases.set i (← globalFunction program demand frozen masks i)
     let writes := summarize bases
     for i in members do known := known.set! i.val writes
   return bases

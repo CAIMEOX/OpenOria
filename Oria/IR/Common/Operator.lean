@@ -18,9 +18,21 @@ public inductive BinaryOp : ObjTy → ObjTy → ObjTy → Type where
   | add : BinaryOp .i32 .i32 .i32
   | sub : BinaryOp .i32 .i32 .i32
   | mul : BinaryOp .i32 .i32 .i32
+  | min : BinaryOp .i32 .i32 .i32
+  | max : BinaryOp .i32 .i32 .i32
   | le : BinaryOp .i32 .i32 .bool
   | lt : BinaryOp .i32 .i32 .bool
   | eq : BinaryOp .i32 .i32 .bool
   | beq : BinaryOp .bool .bool .bool
+
+/-- Signed scoreboard operations that fail on a zero right operand. -/
+public inductive DivOp where
+  | quotient | remainder
+  deriving DecidableEq, BEq, Repr
+
+/-- The same checked arithmetic is used by source semantics and constant folding. -/
+@[expose] public def DivOp.eval : DivOp → Int32 → Int32 → Option Int32
+  | .quotient => Oria.I32.divide
+  | .remainder => Oria.I32.modulo
 
 end Oria.IR

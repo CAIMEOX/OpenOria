@@ -99,7 +99,13 @@ private def failTask : Prog (Grade.suspension.seq .failure) Unit := do
   Prog.fail
 
 @[mcfunction]
-private def plain := (Scoreboard.set (.named "#plain") points 1).discard
+private def plain := show Prog _ Unit from do
+  (Tellraw.text .all "Task started").ignore
+  let bars ← Bossbar.list
+  let roll ← Random.value (.between (.static 1) (.static 6))
+  Scoreboard.set (.named "#bars") points bars
+  Scoreboard.set (.named "#roll") points roll
+  (Scoreboard.set (.named "#plain") points 1).discard
 
 @[mcfunction]
 private def signal := show Prog _ Unit from do
@@ -108,11 +114,23 @@ private def signal := show Prog _ Unit from do
   if n < 0 then Prog.fail
   (Scoreboard.add (.one (.named "#signals")) points 1).discard
 
+private def alternating : Prog .suspension Int32 := do
+  let rec even (n : Val Int32) : Prog .suspension Int32 := do
+    if n <= 0 then return 0
+    Task.yield
+    odd (n - 1),
+    odd (n : Val Int32) : Prog .suspension Int32 := do
+      if n <= 0 then return 17
+      even (n - 1)
+  even 5
+
 @[mcfunction]
 private def twice := show Prog _ Unit from do
   signal.call
   Scoreboard.add (.one (.named "#signals")) points 10
   (signal.call).discard
+  let paired ← alternating
+  (Scoreboard.set (.named "#paired") points paired).discard
 
 @[mcfunction]
 private def pause : Prog .suspension Unit := Task.yield

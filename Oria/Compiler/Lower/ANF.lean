@@ -265,10 +265,10 @@ private def lowerPrimK
       Except Diagnostic (IR.Cont.Comp target result joins)) :
     Except Diagnostic (IR.Cont.Comp context result joins) :=
   match primitive with
-  | .division left right =>
+  | .divRem op left right =>
       lowerExprK environment left fun rho left =>
         lowerExprK (environment.rename rho) right fun sigma right =>
-          next (sigma.comp rho) (.division (left.rename sigma) right)
+          next (sigma.comp rho) (.divRem op (left.rename sigma) right)
   | .checkpoint forced => next (Scope.Renaming.id Unit context) (.checkpoint forced)
   | .construct constructor arguments =>
       lowerArgsK environment arguments fun rho arguments =>
@@ -396,7 +396,7 @@ mutual
           lowerRows objects (environment.rename ρ) (exits.rename ρ) rows (dest.rename ρ) 0 fun _ rows =>
             Pattern.lower environment.definition objects values rows
     | .scoped _ _ => .error (.unsupportedMachineLowering environment.definition)
-    | .fix _ _ _ _ => .error .unloweredRecursion
+    | .group .. | .fix _ _ _ _ => .error .unloweredRecursion
     | .weaken _ body => lowerTree objects environment exits body dest
     | .block target body => lowerTree objects environment (exits.bind target dest) body dest
     | .leave (a := a) target value => do
@@ -430,7 +430,7 @@ mutual
     | .branch condition yes no => lowerJoin objects environment exits (.branch condition yes no) next
     | .matchMany values rows => lowerJoin objects environment exits (.matchMany values rows) next
     | .scoped _ _ => .error (.unsupportedMachineLowering environment.definition)
-    | .fix _ _ _ _ => .error .unloweredRecursion
+    | .group .. | .fix _ _ _ _ => .error .unloweredRecursion
     | .weaken _ body => lowerWith objects environment exits body next
     | .block target body => lowerJoin objects environment exits (.block target body) next
     | .leave (a := a) target value => do

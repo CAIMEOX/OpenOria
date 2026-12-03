@@ -72,6 +72,24 @@ macro_rules
        rw [satisfies_division, ($hq)]
        prog_intro $c $q $seen carrying [$fs,*]))
 
+/-- Bind a native I32 remainder whose operand observations and remainder are known,
+entering its continuation and transporting any listed observation facts. -/
+syntax "prog_mod " Lean.binderIdent Lean.binderIdent Lean.binderIdent " := " term ", " term ", " term (" carrying " "[" ident,* "]")? : tactic
+
+macro_rules
+  | `(tactic| prog_mod $c $q $seen := $hx, $hy, $hq) => `(tactic|
+      (prog_bind
+       try dsimp only [HMod.hMod]
+       erw [denote_mod $hx $hy]
+       rw [satisfies_modulo, ($hq)]
+       prog_intro $c $q $seen))
+  | `(tactic| prog_mod $c $q $seen := $hx, $hy, $hq carrying [$fs:ident,*]) => `(tactic|
+      (prog_bind
+       try dsimp only [HMod.hMod]
+       erw [denote_mod $hx $hy]
+       rw [satisfies_modulo, ($hq)]
+       prog_intro $c $q $seen carrying [$fs,*]))
+
 /-- Step past a pure Unit statement, entering its continuation and transporting any
 listed observation facts. -/
 syntax "prog_skip " Lean.binderIdent (" carrying " "[" ident,* "]")? : tactic

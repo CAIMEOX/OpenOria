@@ -22,6 +22,7 @@ public structure Dependencies where
   commands : Array CommandDependency
   roots : Array RootRef.Some := #[]
   globals : Array Nbt.GlobalRef := #[]
+  scores : Array Score.Decl := #[]
   persistentTypes : Std.HashSet ObjTy := {}
 
 namespace Dependencies
@@ -35,6 +36,7 @@ namespace Dependencies
     commands := left.commands ++ right.commands
     roots := left.roots ++ right.roots
     globals := left.globals ++ right.globals
+    scores := left.scores ++ right.scores
     persistentTypes := left.persistentTypes ∪ right.persistentTypes }
 
 public theorem function_not_mem_empty (dependency : FunctionDependency) :
@@ -98,8 +100,16 @@ private def ofRequest {sig : Command.Signature} (request : Command.Call Expr sig
       commands := #[{ sig, ref := request.ref }] }
     holes
 
+private def ofMemory {g : Grade} {fields : List ObjTy} {a : ObjTy} :
+    MemoryOp g fields a → Args Expr fields → Dependencies
+  | .scoreRead slot, _ => { empty with scores := #[slot.decl] }
+  | .scoreWrite slot, args => { ofArgs args with scores := #[slot.decl] }
+  | .nbt op, args => { combine (ofType a) (combine (ofTypes fields) (ofArgs args)) with globals := op.globals }
+  | op, args => { combine (ofType a) (combine (ofTypes fields) (ofArgs args)) with
+      roots := op.root?.toArray, persistentTypes := Std.HashSet.ofList (a :: fields) }
+
 private def ofPrim {g : Grade} {a : ObjTy} : Prim g a → Dependencies
-  | .division left right => combine (ofExpr left) (ofExpr right)
+  | .divRem _ left right => combine (ofExpr left) (ofExpr right)
   | .checkpoint _ => empty
   | .construct (a := a) (fields := fields) _ arguments =>
       combine (ofType a) <|
@@ -115,12 +125,7 @@ private def ofPrim {g : Grade} {a : ObjTy} : Prim g a → Dependencies
       combine { (ofSignature ⟨params, .i32, g⟩) with functions := #[⟨_, ref⟩] }
         (combine (ofArgs arguments) holes)
   | .command request => ofRequest request
-  | .memory (fields := fields) (.nbt op) arguments =>
-      { combine (ofType a) (combine (ofTypes fields) (ofArgs arguments)) with globals := op.globals }
-  | .memory (fields := fields) operation arguments =>
-      { combine (ofType a) (combine (ofTypes fields) (ofArgs arguments)) with
-        roots := operation.root?.toArray
-        persistentTypes := Std.HashSet.ofList (a :: fields) }
+  | .memory op args => ofMemory op args
 
 mutual
   private def ofPattern {a : ObjTy} {bindings : List ObjTy} : Pattern a bindings → Dependencies
@@ -153,6 +158,12 @@ mutual
           (fun _ => ofTreeRep body)
     | .fix (sig := sig) _ _ body args =>
         combine (ofSignature sig) (combine (ofTreeRep body) (ofArgs args))
+
+    | .group ds entry => combine (ofMembers ds) (ofTreeRep entry)
+
+  private def ofMembers : MembersRep → Dependencies
+    | .nil => empty
+    | .cons (sig := sig) _ _ b ds => combine (ofSignature sig) (combine (ofTreeRep b) (ofMembers ds))
 
   private def ofRowRep {types : List ObjTy} {result : ObjTy} {g : Grade} :
       RowRep types result g → Dependencies

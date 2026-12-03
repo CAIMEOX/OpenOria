@@ -57,19 +57,21 @@ private def freeRegisters
   (List.finRange registers).filter fun register =>
     !active.any (sameRegister register)
 
-private def chooseRegister {registers : Nat}
-    (cost : Nat → Fin registers → Nat) (index : Nat) :
-    List (Fin registers) → Option (Fin registers)
+-- Free registers arrive in ascending identity order. Zero is the best possible
+-- cost, so the first zero wins even in wide register files.
+private def chooseRegister {registers : Nat} (cost : Nat → Fin registers → Nat)
+    (index : Nat) : List (Fin registers) → Option (Fin registers)
   | [] => none
-  | first :: rest =>
-      some <| rest.foldl (fun best register =>
-        let bestCost := cost index best
-        let registerCost := cost index register
-        if registerCost < bestCost ||
-            (registerCost == bestCost && register.val < best.val) then
-          register
-        else
-          best) first
+  | first :: rest => Id.run do
+    let mut best := first
+    let mut price := cost index first
+    for r in rest do
+      if price == 0 then break
+      let c := cost index r
+      if c < price then
+        best := r
+        price := c
+    return some best
 
 private def farther {registers : Nat}
     (left right : Active registers) : Bool :=

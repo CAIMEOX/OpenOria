@@ -99,10 +99,14 @@ private theorem resolve_right {as bs : List ObjTy} (p : IR.Nbt.Path (Scope.Var U
     resolve (p.map (fun x => Scope.Renaming.appendRight Unit as bs x)) (xs.append ys) = resolve p ys := by
   simp [resolve, IR.Nbt.Path.map, List.map_map, Function.comp_def, Nbt.PathSegment.map_comp, lookup_right]
 
+private theorem memoryAction_nbt {σ : Type} (m : Model σ) {as : List ObjTy} {a : ObjTy}
+    (op : IR.Nbt.Op as a) : memoryAction m (.nbt op) = m.memory (.nbt op) := by
+  funext xs; cases xs <;> rfl
+
 private theorem denote_memory {σ A : Type} {g : Grade} {as : List ObjTy} {a : ObjTy} [Object A a]
     (m : Model σ) (ctx : Context σ) (op : MemoryOp g as a) (xs : Args EncodedVal as) :
     denote m ctx (perform (.memory op (xs.map revealEncoded)) : Prog g A) =
-      supply (operands ctx (xs.map revealEncoded)) (m.memory op) := by
+      supply (operands ctx (xs.map revealEncoded)) (memoryAction m op) := by
   simp [denote, atSupply, perform, Tree.perform, interpret, primitive, allSupplies_const, arguments_operands]
 
 private def selectionAction {W A B α : Type} [Nbt.Repr A] [Nbt.Repr B]
@@ -212,7 +216,7 @@ private theorem put_global {W A B C : Type} [Nbt.Repr A] [Nbt.Repr B] [Nbt.Repr 
       have same : Nbt.ToNbt.toNbt v = tag := Option.some.inj payload
       subst tag
       simp only [Nbt.source, IR.Nbt.abstractWrite]
-      rw [denote_memory, operands_append, seen]
+      erw [denote_memory, memoryAction_nbt, operands_append, seen]
       cases append <;> simp [operands, Args.map, supply, Store.model, globalMemory, IR.Nbt.Base.rename,
         resolve_left, resolved, writeValue, IR.Nbt.Write.map, fromRef, StorageKey.ofGlobal]
     | i32 x =>
@@ -226,7 +230,7 @@ private theorem put_global {W A B C : Type} [Nbt.Repr A] [Nbt.Repr B] [Nbt.Repr 
           simp only [EncodedVal.expr, makeEncodedVal, Sealed.get_mk]
           exact observed
         simp only [Nbt.source, IR.Nbt.abstractWrite]
-        rw [denote_memory, operands_append, seen]
+        erw [denote_memory, memoryAction_nbt, operands_append, seen]
         have arg : ((Scope.Var.head (Γ := []) (a := ObjTy.i32) (o := Unit)).weakenMany as).lookup
             (vs.append (.cons word .nil)) = word :=
           (lookup_right Scope.Var.head vs (.cons word .nil)).trans (Scope.Var.lookup_head word .nil)
@@ -275,7 +279,7 @@ private theorem transfer_global {W A B C D : Type} [Nbt.Repr A] [Nbt.Repr B] [Nb
     | some ws =>
       have dest' : resolve dest vs = dp := by simpa [left] using atDst
       have src' : resolve source ws = sp := by simpa [right] using atSrc
-      rw [denote_memory, operands_append, left, right]
+      erw [denote_memory, memoryAction_nbt, operands_append, left, right]
       simp [supply, Store.model, globalMemory, IR.Nbt.Base.rename, resolve_left, resolve_right,
         dest', src', fromRef, StorageKey.ofGlobal]
 
@@ -376,7 +380,7 @@ private theorem inspect_global {W A B : Type} [Nbt.Repr A] [Nbt.Repr B]
       selectionAction ctx g p (fun path => Store.readAction (.ofGlobal g) path numeric) := by
   unfold Nbt.inspect selectionAction Nbt.selection Nbt.base
   dsimp only
-  rw [denote_memory]
+  erw [denote_memory, memoryAction_nbt]
   rfl
 
 /-- A typed global read observes exactly the selected IntTag, or uses the native Failure exit
@@ -413,7 +417,7 @@ public theorem denote_clear {W A B : Type} [Nbt.Repr A] [Nbt.Repr B] (rely : Sto
     unfold selectionAction at read
     unfold Nbt.selection Nbt.base at read ⊢
     dsimp only at read ⊢
-    rw [denote_memory]
+    erw [denote_memory, memoryAction_nbt]
     exact read)
 
 /-- An IntTag read produces its payload without modifying any location. -/

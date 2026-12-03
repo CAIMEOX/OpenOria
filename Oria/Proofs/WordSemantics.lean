@@ -44,7 +44,7 @@ private def model (outcome : Outcome) : Model :=
     Scores := Score → Int32
     Storage := StoragePath → Int32
     Trace := Nat
-    invoke := fun _ _ scores storage => ⟨scores, storage, outcome, #[99]⟩ }
+    invoke := fun _ _ mode cb s t => ExternalResult.deliver mode cb s t outcome #[99] }
 
 private def code (program : Target.DP121.Program) : Code :=
   ⟨fun {kind} ref => match kind with
@@ -56,7 +56,7 @@ private def code (program : Target.DP121.Program) : Code :=
 
 private def score (holder : String) : Except Diagnostic Score := do
   let holder ← Oria.Command.SyntaxToken.parse holder
-  pure ⟨.ofToken holder, config.objective⟩
+  pure ⟨← ScoreHolder.checked holder, config.objective⟩
 
 run_cmd
   let ⟨source, machine⟩ ← BackendUtil.compile #[⟨_, run.ref⟩]

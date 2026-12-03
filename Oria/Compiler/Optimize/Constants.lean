@@ -67,19 +67,29 @@ private def replace {n : Nat} (vs : Values n) (a : Atom n) : Atom n :=
   | .constant v => .lit v
   | _ => a
 
+private def divWord (op : DivOp) (left right : Value) : Value :=
+  match right with
+  | .constant 1 => match op with | .quotient => left | .remainder => .constant 0
+  | _ => match left, right with
+    | .constant x, .constant y => (op.eval x y).map Value.constant |>.getD .unknown
+    | .pending, _ | _, .pending => .pending
+    | _, _ => .unknown
+
+private theorem divWord_one_holds (op : DivOp) (v : Value) (x : Int32) (represents : v.holds x) :
+    ∃ y, op.eval x 1 = some y ∧ (divWord op v (.constant 1)).holds y := by
+  cases op with
+  | quotient => exact ⟨x, I32.divide_one x, represents⟩
+  | remainder => exact ⟨0, I32.modulo_one x, rfl⟩
+
 private def outputs {f : List Machine.Signature} {n m : Nat} (vs : Values n) : Op f n m → Values m
   | .unary .neg v => #v[(atom vs v).map (- ·)]
   | .unary .not v => #v[(atom vs v).map (fun n => word (n == 0))]
   | .binary op l r => #v[(atom vs l).map₂ (binary op) (atom vs r)]
-  | .division l r =>
+  | .divRem op l r =>
       let left := atom vs l
       let right := atom vs r
       let success := right.map (fun n => word (n != 0))
-      let quotient := match left, right with
-        | .constant x, .constant y => (Oria.I32.divide x y).map Value.constant |>.getD .unknown
-        | .pending, _ | _, .pending => .pending
-        | _, _ => .unknown
-      #v[success, quotient]
+      #v[success, divWord op left right]
   | _ => Vector.replicate _ .unknown
 
 private def condition {n : Nat} (vs : Values n) : Condition (Atom n) → Value

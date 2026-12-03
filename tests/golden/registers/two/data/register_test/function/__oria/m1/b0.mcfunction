@@ -1,6 +1,5 @@
-scoreboard players operation #r1 register_test.oria += #r0 register_test.oria
+scoreboard players operation #r0 register_test.oria += #r1 register_test.oria
 execute store result score #s0 register_test.oria run data get storage register_test:runtime "stack"[-1]."locals"[17]
-scoreboard players operation #r0 register_test.oria = #r1 register_test.oria
 scoreboard players operation #r0 register_test.oria += #s0 register_test.oria
 execute store result score #s0 register_test.oria run data get storage register_test:runtime "stack"[-1]."locals"[16]
 scoreboard players operation #r0 register_test.oria += #s0 register_test.oria

@@ -141,8 +141,6 @@ private def lookup (config : Oria.Runtime.Config) (index : Nat)
     .data (.setFrom (path config "memory_object")
       (.index ⟨config.runtime, .key "arena"⟩ position []))
   let mut lines : Array (FunctionLine Heap.addressSchema) := #[
-    .static (.scoreboard (.set dst 0)),
-    .static (.scoreboard (.set plan (-1))),
     macroLine get (by simp [get, Command.parameterCount, DataCommand.parameterCount, DataPath.parameterCount]),
     macroLine getPlan (by simp [getPlan, Command.parameterCount, DataCommand.parameterCount, DataPath.parameterCount]),
     .static (.when .positive hit (.when .negative wrong

@@ -3,6 +3,7 @@ module
 public import Oria.IR.Tree.Definition
 public import Oria.Language.Object.Type
 public import Oria.Language.Region
+public import Oria.Language.ScoreGlobal
 public import Oria.IR.Tree.Elaborated
 public import Oria.Data.Sealed
 import all Oria.IR.Tree.Elaborated
@@ -51,12 +52,14 @@ public structure Recipe where
 
 end McFunction.Internal
 
+set_option backward.privateInPublic true in
 /-- Internal interpreter for a curried source function over one parameter telescope. -/
 public class BuildFn (F : Type u) (sig : outParam Signature) where
   private mk ::
   private implementation : Sealed (F, sig)
     ((F → Args IR.Tree.Expr sig.args → IR.Tree.Build (IR.Tree.Tree sig.grade sig.result)) ×
       ((Args IR.Tree.Expr sig.args → IR.Tree.Build (IR.Tree.Tree sig.grade sig.result)) → F))
+  private roundTrip : ∀ k xs, implementation.get.1 (implementation.get.2 k) xs = k xs
 
 set_option backward.privateInPublic true in
 @[noinline] private def BuildFn.lower {F : Type u} {sig : Signature} (fn : BuildFn F sig) :
@@ -97,9 +100,9 @@ private def makeRecipe (elaborated : ElaboratedDef) : McFunction.Internal.Recipe
       F →
       Args IR.Tree.Expr sig.args →
       IR.Tree.Build (IR.Tree.Tree sig.grade sig.result))
-    (reify : (Args IR.Tree.Expr sig.args → IR.Tree.Build (IR.Tree.Tree sig.grade sig.result)) → F) :
-    BuildFn F sig :=
-  ⟨Sealed.mk (lower, reify)⟩
+    (reify : (Args IR.Tree.Expr sig.args → IR.Tree.Build (IR.Tree.Tree sig.grade sig.result)) → F)
+    (law : ∀ k xs, lower (reify k) xs = k xs) : BuildFn F sig :=
+  ⟨Sealed.mk (lower, reify), by rw [Sealed.get_mk]; exact law⟩
 
 private def ofExpr {A : Type} {r : Region} {a : ObjTy} [Object A a]
     (expr : IR.Tree.Expr a) : Val A r :=
@@ -275,6 +278,21 @@ public def or (left right : Val Bool) : Val Bool :=
 
 end Bool
 
+/-- Read a statically selected score. Constant tables produce a pure word. -/
+@[expose] public def Score.Table.read {m n} (t : Score.Table m n) (i : Fin n) : Prog (Score.readGrade m) Int32 :=
+  private_decl% (perform (A := Int32) (r := .any) (.memory (.scoreRead (t.slot i)) .nil))
+
+/-- Replace one registered mutable word. Equal-value writes succeed. -/
+@[expose] public def Score.Table.write {n} {r : Region} (t : Score.Table .mutable n) (i : Fin n) (v : Val Int32 r) :
+    Prog Score.writeGrade Unit :=
+  private_decl% (perform (A := Unit) (r := .any) (.memory (.scoreWrite (t.slot i)) (.cons (reveal v) .nil)))
+
+private theorem score_read_eq {m n} (t : Score.Table m n) (i : Fin n) :
+    t.read i = perform (A := Int32) (r := .any) (.memory (.scoreRead (t.slot i)) .nil) := rfl
+
+private theorem score_write_eq {n r} (t : Score.Table .mutable n) (i : Fin n) (x : Val Int32 r) :
+    t.write i x = perform (A := Unit) (r := .any) (.memory (.scoreWrite (t.slot i)) (.cons (reveal x) .nil)) := rfl
+
 namespace I32
 
 public def lit (value : Int32) : Val Int32 :=
@@ -296,15 +314,27 @@ public def mul {r q : Region} (left : Val Int32 r) (right : Val Int32 q) : Val I
 The signed overflow case wraps to `Int32.minValue`. -/
 public def div {r q : Region} (left : Val Int32 r) (right : Val Int32 q) :
     Prog .failure Int32 :=
-  perform (.division (reveal left) (reveal right))
+  perform (.divRem .quotient (reveal left) (reveal right))
+
+/-- Native floor remainder, with Failure on a zero divisor. -/
+public def mod {r q : Region} (left : Val Int32 r) (right : Val Int32 q) : Prog .failure Int32 :=
+  perform (.divRem .remainder (reveal left) (reveal right))
+
+/-- The smaller of two signed words. -/
+public def min {r q : Region} (left : Val Int32 r) (right : Val Int32 q) : Val Int32 :=
+  ofExpr (.binary .min (reveal left) (reveal right))
+
+/-- The larger of two signed words. -/
+public def max {r q : Region} (left : Val Int32 r) (right : Val Int32 q) : Val Int32 :=
+  ofExpr (.binary .max (reveal left) (reveal right))
 
 public def le {r q : Region} (left : Val Int32 r) (right : Val Int32 q) : Val Bool :=
   ofExpr (.binary .le (reveal left) (reveal right))
 
-public def lt (left right : Val Int32) : Val Bool :=
+public def lt {r q : Region} (left : Val Int32 r) (right : Val Int32 q) : Val Bool :=
   ofExpr (.binary .lt (reveal left) (reveal right))
 
-public def eq (left right : Val Int32) : Val Bool :=
+public def eq {r q : Region} (left : Val Int32 r) (right : Val Int32 q) : Val Bool :=
   ofExpr (.binary .eq (reveal left) (reveal right))
 
 end I32
@@ -320,6 +350,15 @@ public instance {r q : Region} : HMul (Val Int32 r) (Val Int32 q) (Val Int32) wh
 
 public instance {r q : Region} : HDiv (Val Int32 r) (Val Int32 q) (Prog .failure Int32) where
   hDiv := I32.div
+
+public instance {r q : Region} : HMod (Val Int32 r) (Val Int32 q) (Prog .failure Int32) where
+  hMod := I32.mod
+
+public instance {r : Region} : HMod (Val Int32 r) Nat (Prog .failure Int32) where
+  hMod v n := I32.mod v (I32.lit (Int32.ofNat n))
+
+public instance {r : Region} : HMod Nat (Val Int32 r) (Prog .failure Int32) where
+  hMod n v := I32.mod (I32.lit (Int32.ofNat n)) v
 
 public instance {r : Region} : HAdd (Val Int32 r) Nat (Val Int32) where
   hAdd v n := I32.add v (I32.lit (Int32.ofNat n))
@@ -351,20 +390,29 @@ public instance : Neg (Val Int32) where
 public instance (n : Nat) : OfNat (Val Int32) n where
   ofNat := I32.lit (Int32.ofNat n)
 
+@[simp] private theorem BuildFn.lower_reify {F : Type u} {sig : Signature} (fn : BuildFn F sig)
+    (k : Args IR.Tree.Expr sig.args → IR.Tree.Build (IR.Tree.Tree sig.grade sig.result)) (xs : Args IR.Tree.Expr sig.args) :
+    fn.lower (fn.reify k) xs = k xs := fn.roundTrip k xs
+
+@[simp] private theorem ofExpr_reveal {A : Type} {r : Region} {a : ObjTy} [Object A a] (x : Val A r) :
+    (ofExpr (reveal x) : Val A r) = x := by
+  rcases x with ⟨payload⟩
+  exact congrArg Val.mk (Sealed.mk_get payload)
+
 private theorem BuildFn.lower_make {F : Type u} {sig : Signature}
     (l : F → Args IR.Tree.Expr sig.args → IR.Tree.Build (IR.Tree.Tree sig.grade sig.result))
     (r : (Args IR.Tree.Expr sig.args → IR.Tree.Build (IR.Tree.Tree sig.grade sig.result)) → F) :
-    (makeBuildFn l r).lower = l := congrArg Prod.fst (Sealed.get_mk (l, r))
+    ∀ (law : ∀ k xs, l (r k) xs = k xs), (makeBuildFn l r law).lower = l := fun _ => congrArg Prod.fst (Sealed.get_mk (l, r))
 
 private theorem BuildFn.reify_make {F : Type u} {sig : Signature}
     (l : F → Args IR.Tree.Expr sig.args → IR.Tree.Build (IR.Tree.Tree sig.grade sig.result))
     (r : (Args IR.Tree.Expr sig.args → IR.Tree.Build (IR.Tree.Tree sig.grade sig.result)) → F) :
-    (makeBuildFn l r).reify = r := congrArg Prod.snd (Sealed.get_mk (l, r))
+    ∀ (law : ∀ k xs, l (r k) xs = k xs), (makeBuildFn l r law).reify = r := fun _ => congrArg Prod.snd (Sealed.get_mk (l, r))
 
 @[implicit_reducible] private def programFn {A : Type} {r : Region} {a : ObjTy} {g : Grade} [Object A a] :
     BuildFn (Prog g A r) { args := [], result := a, grade := g } :=
   makeBuildFn (fun program arguments => match arguments with | .nil => program.quote)
-    (fun quote => makeProg (quote .nil))
+    (fun quote => makeProg (quote .nil)) (by intro k xs; cases xs; exact Prog.quote_make _)
 
 public instance {A : Type} {r : Region} {a : ObjTy} {g : Grade} [Object A a] :
     BuildFn (Prog g A r) { args := [], result := a, grade := g } :=
@@ -375,6 +423,7 @@ public instance {A : Type} {r : Region} {a : ObjTy} {g : Grade} [Object A a] :
   makeBuildFn (fun build arguments => match arguments with
     | .cons expression rest => next.lower (build (ofExpr expression)) rest)
     (fun quote value => next.reify (fun rest => quote (.cons (reveal value) rest)))
+    (by intro k xs; cases xs with | cons e es => simp [reveal, ofExpr])
 
 public instance {A : Type} {F : Type u} {r : Region} {a : ObjTy} {sig : Signature}
     [Object A a] [next : BuildFn F sig] :
@@ -409,17 +458,54 @@ public instance {A : Type} {F : Type u} {r : Region} {a : ObjTy} {sig : Signatur
   change argumentFn.reify p x = _
   rw [argumentFn, BuildFn.reify_make]
 
+@[implicit_reducible] private def regionFn {F : Region → Type u} {sig : Signature}
+    [next : ∀ r, BuildFn (F r) sig] : BuildFn ({r : Region} → F r) sig :=
+  makeBuildFn (fun build args => (next .any).lower (build (r := .any)) args)
+    (fun quote {r} => (next r).reify quote) (fun k xs => (next .any).lower_reify k xs)
+
 /-- Region polymorphism changes source guarantees without adding an object argument. -/
 public instance {F : Region → Type u} {sig : Signature}
-    [next : ∀ r, BuildFn (F r) sig] : BuildFn ({r : Region} → F r) sig :=
-  private_decl% (makeBuildFn (fun build args => (next .any).lower (build (r := .any)) args)
-    (fun quote {r} => (next r).reify quote))
+    [∀ r, BuildFn (F r) sig] : BuildFn ({r : Region} → F r) sig := private_decl% regionFn
+
+@[simp] private theorem BuildFn.lower_region {F : Region → Type u} {sig : Signature}
+    [next : ∀ r, BuildFn (F r) sig] (f : {r : Region} → F r) (xs : Args IR.Tree.Expr sig.args) :
+    (inferInstance : BuildFn ({r : Region} → F r) sig).lower (@f) xs = (next .any).lower (@f .any) xs := by
+  change regionFn.lower (@f) xs = _
+  rw [regionFn, BuildFn.lower_make]
 
 /-- Build one finite recursive definition over the source function's complete parameter telescope. -/
 public def Prog.fix {g : Grade} {args : List ObjTy} {a : ObjTy} {F : Type u}
     [fn : BuildFn F ⟨args, a, g⟩] (body : F → F) : F :=
   fn.reify fun initial => IR.Tree.Build.fix
     (fun recur => fn.lower (body (fn.reify (fun values => Pure.pure (recur values))))) initial
+
+/-- A source tuple of recursive functions, with one precise object signature per member.
+The final unit marks the end of the telescope. -/
+public class inductive RecFamily : (F : Type) → outParam (List Signature) → Type 1 where
+  | nil : RecFamily Unit []
+  | cons {F Fs : Type} {sig : Signature} {sigs : List Signature} [inst : BuildFn F sig] :
+      RecFamily Fs sigs → RecFamily (F × Fs) (sig :: sigs)
+
+public instance : RecFamily Unit [] := .nil
+public instance {F Fs : Type} {sig : Signature} {sigs : List Signature} [BuildFn F sig]
+    [rest : RecFamily Fs sigs] : RecFamily (F × Fs) (sig :: sigs) := .cons rest
+
+private def RecFamily.references {F : Type} {gs : List Signature} : RecFamily F gs → Args Local gs → F
+  | .nil, .nil => ()
+  | .cons (sig := sig) (inst := fn) rest, .cons key keys =>
+    (fn.reify (fun xs => pure (IR.Tree.Tree.perform (.recur key xs))), rest.references keys)
+
+private def RecFamily.members {F : Type} {gs : List Signature} : RecFamily F gs → Args Local gs → F → IR.Tree.Build IR.Tree.Members
+  | .nil, .nil, _ => IR.Tree.Build.noMembers
+  | .cons (inst := fn) rest, .cons key keys, (f, fs) => IR.Tree.Build.member key (fn.lower f) (rest.members keys fs)
+
+/-- Bind a simultaneous group of local functions in a lexical continuation. The bodies
+and the continuation see the same typed tuple of recursive references. -/
+public def Prog.letRec {F A : Type} {gs : List Signature} {a : ObjTy} {g : Grade} {r : Region}
+    [group : RecFamily F gs] [Object A a] (bodies : F → F) (entry : F → Prog g A r) : Prog g A r :=
+  private_decl% (makeProg (IR.Tree.Build.group
+    (fun keys => group.members keys (bodies (group.references keys)))
+    (fun keys => (entry (group.references keys)).quote)))
 
 namespace Builder
 

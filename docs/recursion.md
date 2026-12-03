@@ -13,8 +13,9 @@ def sum (n : Val Int32) : Prog .pure Int32 := do
   go n 0
 ```
 
-Each runtime recursive binding declares one function. Host signatures use Lean recursion
-and its termination checker, including Nat-parameter generators that return Prog.
+A comma-separated binding declares a group. All members can call each other and capture
+surrounding values. Host signatures use Lean recursion and its termination checker,
+including Nat-parameter generators that return Prog.
 See [elaboration rules](elaboration.md#local-recursion-and-iteration).
 
 `Prog.fix` is the underlying builder. Its conceptual interface is
@@ -23,14 +24,18 @@ ending in Prog. It also supports host generator code using a complete expected a
 
 ## Construction and scope
 
-The builder creates a recursive binding and quotes the body once.
-The supplied `recur` function constructs symbolic calls, producing a finite Tree.
+`Prog.fix` quotes a single body once. `Prog.letRec` first reserves a typed reference for
+each member, then quotes all bodies and the group's continuation with those references.
+A recursive occurrence constructs a symbolic call, producing a finite Tree.
 Ordinary Lean recursion instead runs while constructing the program.
 
 [Lower.Scope](../Oria/Compiler/Lower/Scope.lean) lifts recursive definitions to named
 first-order helpers and passes lexical captures as explicit arguments.
 Nested fix and Execute bodies share this mechanism. Demand removes unused captures.
-Recursive references are closed under the same finite program catalog as other calls.
+For a simultaneous group, scope lowering reserves all helper identities before lowering
+any member's body. Ordinary linking, call planning and task cost analysis therefore see
+the actual sibling edges. The [source verification rules](verification.md#exits-and-calls)
+use one shared bound on the number of group entries along a call path.
 
 Multiple state parameters enter the Machine argument telescope directly.
 A recursive call is a computation and cannot become a runtime higher-order value.

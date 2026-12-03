@@ -10,71 +10,33 @@ namespace Oria.Proofs.DP121Semantics
 
 open Oria Oria.Target.DP121 Oria.Target.DP121.Semantics
 
-theorem status_wrap_runs_once {mode : Mode} {model : Model} {code : Code} {fuel : Nat}
-    {env : ModeEnv mode}
-    {state : State model} {command : Command mode} {target : Score}
-    {result : Result model}
-    (evaluated : evalCommand model code fuel env state command = some result) :
-    evalCommand model code (fuel + 1) env state
-        ((({ success := some target } : Capture)).wrap command) =
-      some ⟨State.store model .success (.score target)
-        result.flow.outcome result.state, result.flow⟩ := by
-  cases fuel with
-  | zero => simp [evalCommand] at evaluated
-  | succ fuel =>
-      change (match evalCommand model code (fuel + 1) env state command with
-        | none => none
-        | some result => some ({
-            state := State.store model .success (.score target)
-              result.flow.outcome result.state
-            flow := result.flow } : Result model)) = _
-      rw [evaluated]
+theorem status_wrap_runs_once {mode : Mode} (m : Model) (code : Code) (fuel : Nat)
+    (env : ModeEnv mode) (s : State m) (c : Command mode) (target : Score)
+    (chain : ChainMode) (cb : Callback m.Scores m.Storage) :
+    evalWith m code (fuel + 1) env s (({success := some target} : Capture).wrap c) chain cb =
+      evalWith m code fuel env s c chain (cb.seq (m.storeCallback .success (.score target))) := rfl
 
-theorem payload_wrap_runs_once {mode : Mode} {model : Model} {code : Code} {fuel : Nat}
-    {env : ModeEnv mode}
-    {state : State model} {command : Command mode} {success resultTarget : Score}
-    {result : Result model}
-    (evaluated : evalCommand model code fuel env state command = some result) :
-    evalCommand model code (fuel + 2) env state
-        ((({ success := some success, result := some resultTarget } : Capture)).wrap command) =
-      some ⟨State.store model .success (.score success) result.flow.outcome <|
-        State.store model .result (.score resultTarget) result.flow.outcome result.state,
-        result.flow⟩ := by
-  cases fuel with
-  | zero => simp [evalCommand] at evaluated
-  | succ fuel =>
-      change (match
-        (match evalCommand model code (fuel + 1) env state command with
-        | none => none
-        | some result => some ({
-            state := State.store model .result (.score resultTarget)
-              result.flow.outcome result.state
-            flow := result.flow } : Result model)) with
-        | none => none
-        | some result => some ({
-            state := State.store model .success (.score success)
-              result.flow.outcome result.state
-            flow := result.flow } : Result model)) = _
-      rw [evaluated]
+theorem payload_wrap_runs_once {mode : Mode} (m : Model) (code : Code) (fuel : Nat)
+    (env : ModeEnv mode) (s : State m) (c : Command mode) (flag payload : Score)
+    (chain : ChainMode) (cb : Callback m.Scores m.Storage) :
+    evalWith m code (fuel + 2) env s (({success := some flag, result := some payload} : Capture).wrap c) chain cb =
+      evalWith m code fuel env s c chain
+        ((cb.seq (m.storeCallback .success (.score flag))).seq (m.storeCallback .result (.score payload))) := rfl
 
-theorem return_run_forwards {mode : Mode} {model : Model} {code : Code} {fuel : Nat}
-    {env : ModeEnv mode}
-    {state : State model} {command : Command mode} {result : Result model}
-    (evaluated : evalCommand model code fuel env state command = some result) :
-    evalCommand model code (fuel + 1) env state (.returnRun command) =
-      some ⟨result.state, .returned result.flow.outcome⟩ := by
-  cases fuel with
-  | zero => simp [evalCommand] at evaluated
-  | succ fuel =>
-      change (match evalCommand model code (fuel + 1) env state command with
-        | none => none
-        | some result => some ({
-            state := result.state
-            flow := .returned result.flow.outcome } : Result model)) = _
-      rw [evaluated]
+theorem return_run_forwards {mode : Mode} (m : Model) (code : Code) (fuel : Nat)
+    (env : ModeEnv mode) (s : State m) (c : Command mode) (chain : ChainMode)
+    (cb : Callback m.Scores m.Storage) :
+    evalWith m code (fuel + 1) env s (.returnRun c) chain cb =
+      evalWith m code fuel env s c .returning cb := rfl
 
 theorem successful_zero_is_retained : (Outcome.succeeded 0).decode = some 0 :=
   rfl
+
+example : Piece.singleReceipt (m := .plain) #[.token "data", .space, .token "get", .space, .token "storage",
+    .space, .token "example:state"] := by decide
+
+example : ¬ Piece.singleReceipt (m := .plain) #[.token "execute", .space, .token "as", .space,
+    .token "@a", .space, .token "run", .space, .token "data", .space, .token "get"] := by decide
 
 example : Oria.I32.divide (-7) 3 = some (-3 : Int32) := by
   native_decide
@@ -153,17 +115,17 @@ private def countingModel : Model where
   storageNbt? := fun path storage => some ⟨.int, .int (storage path)⟩
   scoreboard := scoreResult
   data := fun _ storage => ⟨storage, .succeeded 0, #[0]⟩
-  invoke := fun _ _ scores storage => ⟨scores, storage, .succeeded 0, #[0]⟩
-  native := fun _ _ scores storage => ⟨scores, storage, .succeeded 0, #[0]⟩
-  schedule := fun _ scores storage => ⟨scores, storage, .succeeded 0, #[0]⟩
+  invoke := fun _ _ mode cb s t => ExternalResult.deliver mode cb s t (.succeeded 0) #[0]
+  native := fun _ _ mode cb s t => ExternalResult.deliver mode cb s t (.succeeded 0) #[0]
+  schedule := fun _ mode cb s t => ExternalResult.deliver mode cb s t (.succeeded 0) #[0]
   commandLimit := fun scores => ⟨scores, .succeeded 65536, #[0]⟩
-  execute := fun _ _ body scores storage => body scores storage
+  execute := fun _ _ mode cb body s t => body mode cb s t
   condition := scoreCondition
   storeScore := fun target value scores => updateScore scores target value
   storeStorage := fun target value storage => updateStorage storage target value
   decodeMacro := macroEnv
   macroField? := fun source position storage => macroValue source storage position
-  emptyFunction := .succeeded 0
+  macroValid := fun _ _ => true
 
 private def emptyCode : Code where
   body := fun {kind} _ => match kind with
@@ -179,6 +141,8 @@ private theorem scoreOperation_some
     split <;> simp_all
 
 private theorem countingModel_lawful : LawfulModel countingModel where
+  invokeReceipt := fun _ _ s t _ => ⟨s, t, .succeeded 0, #[(0 : Nat)], fun _ _ => rfl⟩
+  nativeReceipt := fun _ _ s t _ => ⟨s, t, .succeeded 0, #[(0 : Nat)], fun _ _ => rfl⟩
   scoreImpliesObjective := by
     intro score scores value present
     rfl
@@ -335,10 +299,10 @@ private theorem score_set
     (evalCommand (mode := .plain) countingModel emptyCode 1 ()
         ⟨scores, fun _ => 0, #[]⟩
         (.scoreboard (.set target value))).map
-      (fun result => (result.state.scores target, result.flow.outcome)) =
-      some (value, .succeeded value) := by
-  simp [evalCommand, countingModel, scoreResult, State.applyScore, updateScore,
-    Flow.outcome]
+      (fun result => (result.state.scores target, result.flow.receipt)) =
+      some (value, some (.succeeded value)) := by
+  simp [evalCommand, evalWith, countingModel, scoreResult, State.applyScore, updateScore,
+    State.deliver, State.notify, Callback.ignore, ChainMode.finish, Flow.receipt]
 
 private theorem score_set_reads_back
     (scores : Scores) (target : Score) (value : Int32) :
@@ -349,8 +313,8 @@ private theorem score_get
     (scores : Scores) (target : Score) :
     (evalCommand (mode := .plain) countingModel emptyCode 1 ()
         ⟨scores, fun _ => 0, #[]⟩
-        (.scoreboard (.get target))).map (fun result => result.flow.outcome) =
-      some (.succeeded (scores target)) := by
+        (.scoreboard (.get target))).map (fun result => result.flow.receipt) =
+      some (some (.succeeded (scores target))) := by
   rfl
 
 private theorem score_add
@@ -372,16 +336,11 @@ private theorem nested_stores_execute_leaf_once
       (({ success := some success, result := some result } : Capture)).wrap (.scoreboard (.get source))
     let evaluated := evalCommand (mode := .plain) countingModel emptyCode 3 ()
       ⟨scores, fun _ => 0, #[]⟩ command
-    let finalScores := updateScore
-      (updateScore scores result (scores source)) success 1
-    evaluated.map (fun evaluatedResult =>
-      (evaluatedResult.state.trace.size, evaluatedResult.state.scores success,
-        evaluatedResult.state.scores result)) = some (1, 1, scores source) ∧
-      finalScores success = 1 ∧ finalScores result = scores source := by
-  simp [Capture.wrap, evalCommand, countingModel, scoreResult,
-    State.applyScore, State.store, StoreKind.value, updateScore,
-    Flow.outcome, Outcome.succeeded, Ne.symm different]
-  change (Array.append (#[] : Array Nat) #[0]).size = 1
+    evaluated.map (fun r => (r.state.trace.size, r.state.scores success, r.state.scores result)) =
+      some (1, 1, scores source) := by
+  simp [Capture.wrap, evalCommand, evalWith, countingModel, scoreResult, State.deliver,
+    State.notify, Callback.ignore, Callback.seq, Model.storeCallback, State.applyScore,
+    StoreKind.value, updateScore, Outcome.succeeded, different]
   decide
 
 theorem macro_decode_failure {schema : MacroSchema}
@@ -395,8 +354,8 @@ theorem macro_decode_failure {schema : MacroSchema}
     (failed : model.decodeMacro source state.storage = none) :
     evalCommand (mode := mode) model code 1 env state
         (.functionWithStorage callee source) =
-      some ⟨state, .next .failed⟩ := by
-  simp [evalCommand, failed]
+      some ⟨state, .next (some .failed)⟩ := by
+  simp [evalCommand, evalWith, failed, State.notify, Callback.ignore]
 
 private theorem plain_function_return
     (callee : FunctionRef .plain)
@@ -405,8 +364,7 @@ private theorem plain_function_return
       | .plain => .plain #[.returnValue 7]
       | .macro _ => .macro #[]⟩
     evalCommand (mode := .plain) countingModel code 4 () state (.function callee) =
-      some ⟨state, .next (.succeeded 7)⟩ := by
-  simp [evalCommand, evalBody, evalPlainLines, Flow.outcome]
+      some ⟨state, .next (some (.succeeded 7))⟩ := by rfl
 
 private theorem macro_function_body_return
     (schema : MacroSchema)
@@ -414,7 +372,55 @@ private theorem macro_function_body_return
     (state : State countingModel) :
     evalBody (kind := .macro schema) countingModel emptyCode 3 env state
         (.macro #[.static (.returnValue 9)]) =
-      some ⟨state, .next (.succeeded 9)⟩ := by
-  simp [evalBody, evalMacroLines, evalCommand]
+      some ⟨state, .returned (some (.succeeded 9))⟩ := by rfl
+
+private theorem overlapping_capture (s : State countingModel) (target : Score) :
+    ((evalCommand (mode := .plain) countingModel emptyCode 3 () s
+      (.store .success (.score target) (.store .result (.score target) (.returnValue 42)))).map
+        (·.state.scores target)) = some 42 := by
+  simp [evalCommand, evalWith, State.deliver, State.notify, Callback.ignore, Callback.seq,
+    Model.storeCallback, countingModel, StoreKind.value, Outcome.succeeded, updateScore]
+
+private theorem fallthrough_is_silent (s : State countingModel) (f : FunctionRef .plain) (dst : Score) :
+    evalCommand (mode := .plain) countingModel emptyCode 5 () s
+      (.store .result (.score dst) (.function f)) = some ⟨s, .next none⟩ := rfl
+
+private theorem return_fallthrough_uses_frame_fallback (s : State countingModel) (f : FunctionRef .plain)
+    (dst : Score) :
+    evalCommand (mode := .plain) countingModel emptyCode 6 () s
+      (.store .result (.score dst) (.returnRun (.function f))) = some ⟨s, .returned (some .failed)⟩ := rfl
+
+private theorem rejected_tail_macro_reports_only_to_local_sinks {schema : MacroSchema}
+    (m : Model) (code : Code) (s : State m) (f : FunctionRef (.macro schema)) (source : MacroSource schema)
+    (env : MacroEnv schema) (dst : Score) (decoded : m.decodeMacro source s.storage = some env)
+    (rejected : m.macroValid f env = false) :
+    evalCommand (mode := .plain) m code 4 () s (.store .success (.score dst)
+      (.returnRun (.functionWithStorage f source))) =
+      some ⟨s.notify (m.storeCallback .success (.score dst)) .failed, .returned none⟩ := by
+  simp [evalCommand, evalWith, decoded, Option.filter, rejected]
+  rfl
+
+private def twoSources : Model := { countingModel with
+  Scores := Scores
+  Storage := Storage
+  Trace := Nat
+  execute := fun _ _ mode cb body s t => do
+    let first ← body mode cb s t
+    let last ← body mode cb first.scores first.storage
+    return {last with trace := first.trace ++ last.trace} }
+
+/-- A source's result is written to x before the next source evaluates y += x. -/
+private theorem fork_observes_first_store (scope : FragmentInvocation .plain) (f : FunctionRef .plain)
+    (x y : Score) (distinct : x ≠ y) :
+    let s : State twoSources := ⟨fun v => if v = x then 5 else 1, fun _ => 0, #[]⟩
+    let code : Code := ⟨fun {kind} _ => match kind with
+      | .plain => .plain #[.returnRun (.scoreboard (.operation y .add x))]
+      | .macro _ => .macro #[]⟩
+    (evalCommand (mode := .plain) twoSources code 8 () s (.store .result (.score x) (.execute scope f))).map
+      (·.state.scores x) = some 12 := by
+  simp [evalCommand, evalWith, evalBody, evalPlainLines, twoSources, countingModel, scoreResult,
+    scoreOperation, materializeScore, updateScore, State.applyScore, State.applyExternal,
+    State.deliver, State.notify, Result.fromCall, Callback.seq, Callback.ignore, Model.storeCallback,
+    ChainMode.finish, StoreKind.value, Outcome.succeeded, Ne.symm distinct]
 
 end Oria.Proofs.DP121Semantics

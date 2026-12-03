@@ -13,6 +13,20 @@ namespace Oria.Proofs.TypedNbt
 
 open Oria
 
+private def balance : Nbt.Global Int32 := Nbt.Global.init "state" (.key "balance") 0
+
+@[mcfunction]
+private def readBalance := (Nbt.readI32 balance .root).discard
+
+/--
+error: datapack `Oria.Proofs.TypedNbt.unregisteredBalance`: Unregistered NBT global in Oria.Proofs.TypedNbt.readBalance: state "balance"
+  expected int; register this document with Datapack.global.
+-/
+#guard_msgs(error, substring := true) in
+@[datapack]
+public def unregisteredBalance : Datapack.Spec := Datapack.build {ns := "balance_test"} do
+  Datapack.entry "balance" readBalance.ref
+
 @[root]
 private def saved : Persistent.Root (Nbt.Data none) := Persistent.Root.init do
   let empty ← Nbt.literal (nbt% [])
@@ -63,7 +77,7 @@ example (x : Item) : Nbt.FromNbt.fromNbt (Nbt.ToNbt.toNbt x) = Except.ok x :=
 /-!
 Mutable native documents belong to the invocation even when nested in ordinary data.
 -/
-/-- error: Oria.Diagnostic.mutableNbtPersistence -/
+/-- error: Mutable NBT references are invocation-local; persist an immutable snapshot. -/
 #guard_msgs in
 @[mcfunction]
 private def rejected (v : Val (Option (Nbt.Ref State))) :

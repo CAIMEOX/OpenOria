@@ -30,6 +30,7 @@ lake exe value-types-artifact-test
 lake exe failure-artifact-test
 lake exe optimization-artifact-test
 lake exe task-artifact-test
+lake exe score-table-artifact-test
 lake exe register-artifact-test
 lake exe calls-artifact-test
 lake exe standard-command-artifact-test

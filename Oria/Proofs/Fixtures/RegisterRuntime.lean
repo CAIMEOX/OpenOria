@@ -2,6 +2,7 @@ module
 
 public import Oria
 public import Oria.Datapack
+import Oria.Std.Manifest
 meta import Oria
 meta import Oria.Datapack
 
@@ -46,18 +47,41 @@ private def run : Prog (Grade.handled ⟨Req.none, Eff.scoreboardWrite⟩) Unit 
   let value ← preserved.call 4
   (Scoreboard.set (.named "#saved") points (.dynamic value)).ignore
 
+private def quiet : Command.Ref {schema := [], req := Req.none, eff := Eff.world} :=
+  ⟨`registers.quiet, {parts := [.token "function", .space, .token "oria_test:receipt_fallthrough"]}, none⟩
+
+@[mcfunction]
+private def receipts := show Prog _ Unit from do
+  let quietResult ← (Command.emit (quiet.call .nil)).getD (-17)
+  (Scoreboard.set (.named "#quiet") points quietResult).ignore
+  let missing ← (Data.get (.storage "oria_test:receipts") (some (.key "missing"))).getD (-19)
+  (Scoreboard.set (.named "#missing") points missing).ignore
+  let zero ← (Scoreboard.get (.named "#zero") points).getD (-23)
+  (Scoreboard.set (.named "#read") points zero).ignore
+
+private def commands := some (quiet.declaration :: Std.Manifest.commandDeclarations)
+
 @[datapack]
 public def specimen : Spec := build {
     ns := "register_test"
     registerBudget := 8
+    commands
   } do
     entry "run" run.ref
+    entry "receipts" receipts.ref
 
 @[datapack]
 public def allStack : Spec := build {
     ns := "register_zero"
     registerBudget := 6
+    commands
   } do
     entry "run" run.ref
+    entry "receipts" receipts.ref
+
+@[datapack]
+public def wide : Spec := build { ns := "register_wide", registerBudget := 128, commands } do
+  entry "run" run.ref
+  entry "receipts" receipts.ref
 
 end Oria.Proofs.Fixtures.RegisterRuntime

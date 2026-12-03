@@ -226,6 +226,10 @@ elements into typed buffers, and uses typed operations throughout the sorting lo
 
 ## Global native documents
 
+For scalar words or host-indexed fixed-width buffers, [score tables](score-storage.md)
+provide immediate scoreboard access; native documents also support dynamic paths and
+structured external protocols.
+
 `Nbt.Global A` describes an owned subtree in command storage, using the same `Nbt.Repr A`
 as an arena document. Its storage name and path are construction-time data; `Spec.settings.ns`
 supplies the namespace during target lowering. Its contents are mutable runtime NBT.

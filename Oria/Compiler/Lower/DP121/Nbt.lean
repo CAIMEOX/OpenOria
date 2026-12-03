@@ -13,8 +13,8 @@ private abbrev Operand := Transfer.Source Place
 private abbrev Fragment := Oria.Command.Fragment (fun _ => Operand)
 private abbrev StaticFragment := Oria.Command.Fragment (fun _ => Empty)
 
-private def score (config : Config) (name : Oria.Command.SyntaxToken) : Score :=
-  ⟨.ofToken name, config.objective⟩
+private def score (config : Config) (name : Oria.Command.SyntaxToken) (h : OrdinaryName name := by decide) : Score :=
+  ⟨.ofToken name h, config.objective⟩
 
 private def location (storage : ResourceId) (key : String) : StoragePath :=
   ⟨storage, .key key⟩
@@ -29,8 +29,9 @@ private def atStorage {v : ObjTy → Type} (path : StoragePath) : Oria.Command.F
 private def captureSuccess (flag : Score) (emitted : Emitted) : Emitted :=
   match emitted.commands.reverse with
   | [] => emitted
-  | command :: before => { emitted with commands :=
-      before.reverse ++ [.scoreboard (.set flag 0), .store .success (.score flag) command] }
+  | command :: before =>
+    let captured := Receipt.capture {success := some flag} emitted.helpers command
+    {emitted with commands := before.reverse ++ captured}
 
 private def requireSuccess (flag : Score) : Command .plain :=
   .when .negative (.matches flag (.exact 1)) .returnFail
@@ -88,7 +89,7 @@ private def publish (config : Config) (storage : ResourceId) (flag result : Scor
   match Heap.publish ⟨storage, config.objective⟩ (.score result) with
   | [] => []
   | command :: rest =>
-      [.scoreboard (.set flag 0), .store .success (.score flag) command,
+      [.store .success (.score flag) command,
         requireSuccess flag] ++ rest
 
 private def read {as : List ObjTy} {k : Nat} (config : Config) (bank : Layout k) (name : String)
@@ -111,18 +112,18 @@ private def read {as : List ObjTy} {k : Nat} (config : Config) (bank : Layout k)
     | .reference _ path => mode == .one && path.check == .available
     | _ => false
   if !available then
-    emitted := append emitted (checked flag (← Command.fragment config bank (name ++ "/check") 1 query))
+    emitted := append emitted (checked flag (← Command.fragment config bank (name ++ "/check") (some 1) query))
   if mode == .all then
     match path with
     | none => emitted := append emitted ⟨[.scoreboard (.set count 1)], []⟩
     | some _ =>
         let query := .spaced [tokens ["execute", "if", "data"], selected]
-        let probe ← Command.fragment config bank (name ++ "/count") 2 query
+        let probe ← Command.fragment config bank (name ++ "/count") (some 2) query
           { result := some count } (some 1)
         emitted := append emitted (checked flag probe)
   let operation := if mode == .one then tokens ["set", "from"] else tokens ["append", "from"]
   let copy := .spaced [tokens ["data", "modify"], atStorage output, operation, selected]
-  let copy := checked flag (← Command.fragment config bank (name ++ "/copy") 1 copy)
+  let copy := checked flag (← Command.fragment config bank (name ++ "/copy") (some 1) copy)
   let copy := if mode == .all then
       { copy with commands := copy.commands.map (.when .positive (.matches count (.atLeast 1))) }
     else copy
@@ -144,7 +145,7 @@ private def capturedHelper {k : Nat} (config : Config) (bank : Layout k) (name :
 private def refPath {k : Nat} (config : Config) (bank : Layout k) (index : Nat)
     (pointer : Operand) (suffix : Fragment) (persistent : Bool := false) : Except Diagnostic (Emitted × Fragment) := do
   let storage ← if persistent then (·.storage) <$> config.memory else config.runtime
-  let target := score config (if index == 0 then "#nbt_addr0" else "#nbt_addr1")
+  let target := score config (if index == 0 then "#nbt_addr0" else "#nbt_addr1") (by split <;> decide)
   let (before, pointer) := Arithmetic.operand bank.scratch[0] pointer
   let commands := before ++ [Command.scoreboard (.set target (-1)),
     .scoreboard (.operation target (if persistent then .add else .subtract) pointer)]
@@ -172,7 +173,7 @@ private def setValue (value : IR.Nbt.Write Operand) : Except Diagnostic StaticFr
   | .i32 (.loc (.storage source)) => return .spaced [tokens ["from"], atStorage source]
   | .i32 (.loc (.score source)) =>
       let provider := nbt% {type: "minecraft:score",
-        target: {type: "minecraft:fixed", name: $(source.holder.token.text)},
+        target: {type: "minecraft:fixed", name: $(source.holder.text)},
         score: $(source.objective.token.text)}
       return .spaced [tokens ["compute", "default", "integer"], .nbt provider]
 
@@ -196,19 +197,18 @@ public def emit {as : List ObjTy} {a : ObjTy} {k : Nat} (config : Config) (bank 
   | .inspectRef root suffix numeric, values =>
       let (address, selected) ← address config bank 0 values root suffix
       let query := .spaced ([tokens ["data", "get"], selected] ++ if numeric then [.i32 1] else [])
-      let command ← Command.fragment config bank name 1 query (temporaries := .preserves)
+      let command ← Command.fragment config bank name (some 1) query (temporaries := .preserves)
       Command.capture bank out (append address command)
   | .inspectValue root suffix numeric, values =>
       let pointer := root.lookup values
       let (loaded, original) := Arithmetic.operand bank.scratch[0] pointer
-      let positive := score config "#nbt_space"
       let mut functions := []
       let mut refs := []
       for persistent in [true, false] do
         let tag := if persistent then "persistent" else "ephemeral"
         let (address, selected) ← refPath config bank 0 pointer (resolve values suffix) persistent
         let query := .spaced ([tokens ["data", "get"], selected] ++ if numeric then [.i32 1] else [])
-        let command ← Command.fragment config bank (name ++ "/" ++ tag ++ "/query") 1 query
+        let command ← Command.fragment config bank (name ++ "/" ++ tag ++ "/query") (some 1) query
         let last :: rest := command.commands.reverse | throw (.unsupportedMachineLowering .anonymous)
         let f ← config.function (name ++ "/" ++ tag)
         functions := functions ++ [⟨.plain, ⟨f, .plain
@@ -216,22 +216,20 @@ public def emit {as : List ObjTy} {a : ObjTy} {k : Nat} (config : Config) (bank 
         refs := refs ++ [f]
       let [p, e] := refs | throw (.unsupportedMachineLowering .anonymous)
       let body : Emitted := ⟨loaded ++ [
-        .scoreboard (.set positive 0),
-        .when .positive (.matches original (.atLeast 1)) (.scoreboard (.set positive 1)),
-        .when .positive (.matches positive (.exact 1)) (.returnRun (.function p)),
+        .when .positive (.matches original (.atLeast 1)) (.returnRun (.function p)),
         .returnRun (.function e)], functions⟩
       capturedHelper config bank name out body
   | .putRef root suffix value isAppend, values =>
       let (address, selected) ← address config bank 0 values root suffix
       let value ← setValue (value.map (fun x => x.lookup values))
       let operation := if isAppend then tokens ["append"] else tokens ["set"]
-      let emitted ← Command.fragment config bank name 1
+      let emitted ← Command.fragment config bank name (some 1)
         (.spaced [tokens ["data", "modify"], selected, operation, value.map Empty.elim])
         (temporaries := .preserves)
       Command.captureAfter bank #v[out[0]'(by simp [IR.Nbt.Op.width]), none] (append address emitted)
   | .clearRef root suffix, values =>
       let (address, selected) ← address config bank 0 values root suffix
-      let emitted ← Command.fragment config bank name 1
+      let emitted ← Command.fragment config bank name (some 1)
         (.spaced [tokens ["data", "modify"], selected, tokens ["set", "value"], .nbt (nbt% [])])
         (temporaries := .preserves)
       Command.captureAfter bank #v[out[0]'(by simp [IR.Nbt.Op.width]), none] (append address emitted)
@@ -239,16 +237,16 @@ public def emit {as : List ObjTy} {a : ObjTy} {k : Nat} (config : Config) (bank 
       let (dstAddress, target) ← address config bank 0 values dst p
       let (srcAddress, source) ← address config bank 1 values src q
       let operation := if isAppend then tokens ["append", "from"] else tokens ["set", "from"]
-      let write ← Command.fragment config bank name 1
+      let write ← Command.fragment config bank name (some 1)
         (.spaced [tokens ["data", "modify"], target, operation, source])
         (temporaries := .preserves)
       Command.captureAfter bank #v[out[0]'(by simp [IR.Nbt.Op.width]), none]
         (append (append dstAddress srcAddress) write)
   | .exportRef root suffix target dest, values =>
       let (address, source) ← address config bank 0 values root suffix
-      let target := .spaced [resolve values target, resolve values dest]
-      let write ← Command.fragment config bank name 1
-        (.spaced [tokens ["data", "modify"], target, tokens ["set", "from"], source])
+      let dest := .spaced [resolve values target.fragment, resolve values dest]
+      let write ← Command.fragment config bank name target.cost
+        (.spaced [tokens ["data", "modify"], dest, tokens ["set", "from"], source])
       Command.captureAfter bank #v[out[0]'(by simp [IR.Nbt.Op.width]), none] (append address write)
   | .forget, .cons value .nil =>
       pure ⟨(out[0]'(by simp [IR.Nbt.Op.width])).toList.map
@@ -281,15 +279,15 @@ public def emit {as : List ObjTy} {a : ObjTy} {k : Nat} (config : Config) (bank 
       let input := location storage "nbt_input"
       let before ← Memory.project config bank (name ++ "/input") value
         [([.key ⟨"value"⟩], .storage input)] .either
-      let command ← Command.fragment config bank (name ++ "/number") 1
+      let command ← Command.fragment config bank (name ++ "/number") (some 1)
         (.spaced [tokens ["data", "get"], atStorage input, .i32 1])
       Command.capture bank out (append before command)
   | .write target path pointer, values =>
       let input := location storage "nbt_input"
       let load ← Memory.project config bank (name ++ "/input") (pointer.lookup values)
         [([.key ⟨"value"⟩], .storage input)] .either
-      let command ← Command.fragment config bank (name ++ "/write") 1
-        (.spaced [tokens ["data", "modify"], resolve values target, resolve values path,
+      let command ← Command.fragment config bank (name ++ "/write") target.cost
+        (.spaced [tokens ["data", "modify"], resolve values target.fragment, resolve values path,
           tokens ["set", "from"], atStorage input])
       Command.capture bank out (append load command)
 

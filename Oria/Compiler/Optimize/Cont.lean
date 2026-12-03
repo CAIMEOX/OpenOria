@@ -45,14 +45,22 @@ private def resultFact {Γ : List ObjTy} {g : Grade} {a : ObjTy} : Op Γ g a →
   | .construct ref args => .ctor ref args
   | _ => .unknown
 
+private def memoryLiteral {Γ fields : List ObjTy} {g : Grade} {a : ObjTy} : MemoryOp g fields a → Option (Atom Γ a)
+  | .scoreRead (mode := m) cell => match m with | .constant => some (.i32 cell.value) | .mutable => none
+  | _ => none
+
 /-- Evaluate only total scalar operations, using the language's Int32 semantics. -/
 private def constant {Γ : List ObjTy} {g : Grade} {a : ObjTy} : Op Γ g a → Option (Atom Γ a)
   | .copy value => some value
+  | .memory op _ => memoryLiteral op
   | .unary .neg (.i32 x) => some (.i32 (-x))
   | .unary .not (.bool x) => some (.bool (!x))
   | .binary .add (.i32 x) (.i32 y) => some (.i32 (x + y))
   | .binary .sub (.i32 x) (.i32 y) => some (.i32 (x - y))
   | .binary .mul (.i32 x) (.i32 y) => some (.i32 (x * y))
+  | .binary .min (.i32 x) (.i32 y) => some (.i32 (min x y))
+  | .binary .max (.i32 x) (.i32 y) => some (.i32 (max x y))
+  | .binary .min x y | .binary .max x y => if x = y then some x else none
   | .binary .le (.i32 x) (.i32 y) => some (.bool (decide (x ≤ y)))
   | .binary .lt (.i32 x) (.i32 y) => some (.bool (decide (x < y)))
   | .binary .eq (.i32 x) (.i32 y) => some (.bool (x == y))
@@ -71,8 +79,9 @@ mutual
     | .fail => .fail
     | .invoke (a := a) op next failed =>
         match op.map (atom σ) with
-        | .division (.i32 x) (.i32 y) =>
-            match I32.divide x y with
+        | .divRem .remainder _ (.i32 1) => simplify (.cons (.i32 0) σ) facts next
+        | .divRem op (.i32 x) (.i32 y) =>
+            match op.eval x y with
             | some value => simplify (.cons (.i32 value) σ) facts next
             | none => simplify σ facts failed
         | op => .invoke op

@@ -30,7 +30,7 @@ public abbrev Subst (n m : Nat) := Fin n → Atom m
 /-- Map operands while retaining operation order, callees and physical layouts. -/
 public def Op.map {f : List Signature} {n m r : Nat} (a : Atom n → Atom m) :
     Op f n r → Op f m r
-  | .division l r => .division (a l) (a r)
+  | .divRem op l r => .divRem op (a l) (a r)
   | .nbt op values => .nbt op (values.map a)
   | .checkpoint forced => .checkpoint forced
   | .unary op v => .unary op (a v)
@@ -39,6 +39,8 @@ public def Op.map {f : List Signature} {n m r : Nat} (a : Atom n → Atom m) :
   | .tag v => .tag (a v)
   | .project layout v => .project layout (a v)
   | .promote ty v => .promote ty (a v)
+  | .scoreGet key => .scoreGet key
+  | .scoreSet key v => .scoreSet key (a v)
   | .rootGet root => .rootGet root
   | .rootSet root vs => .rootSet root (vs.map a)
   | .refNew layout vs => .refNew layout (vs.map a)

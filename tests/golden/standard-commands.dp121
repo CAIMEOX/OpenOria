@@ -11,8 +11,6 @@ function stdtest:__oria/m1/b1/i0/macro with storage stdtest:runtime "macro"
 return 0
 
 data/stdtest/function/__oria/m10/b0.mcfunction
-scoreboard players set #s2 stdtest.oria 0
-scoreboard players set #s3 stdtest.oria 0
 execute store success score #s2 stdtest.oria run execute store result score #s3 stdtest.oria run scoreboard players get #seed stdtest.oria
 execute store result storage stdtest:runtime "stack"[-1]."locals"[1] int 1 run scoreboard players get #s2 stdtest.oria
 execute store result storage stdtest:runtime "stack"[-1]."locals"[0] int 1 run scoreboard players get #s3 stdtest.oria
@@ -65,15 +63,11 @@ random reset * 71 false false
 return 0
 
 data/stdtest/function/__oria/m17/b0.mcfunction
-scoreboard players set #s2 stdtest.oria 0
-scoreboard players set #s3 stdtest.oria 0
 execute store success score #s2 stdtest.oria run execute store result score #s3 stdtest.oria run scoreboard players get #min stdtest.oria
 execute store result storage stdtest:runtime "stack"[-1]."locals"[1] int 1 run scoreboard players get #s2 stdtest.oria
 execute store result storage stdtest:runtime "stack"[-1]."locals"[0] int 1 run scoreboard players get #s3 stdtest.oria
 execute store result score #s0 stdtest.oria run data get storage stdtest:runtime "stack"[-1]."locals"[1]
 execute unless score #s0 stdtest.oria matches 1 run return run function stdtest:__oria/m1/b2
-scoreboard players set #s2 stdtest.oria 0
-scoreboard players set #s3 stdtest.oria 0
 execute store success score #s2 stdtest.oria run execute store result score #s3 stdtest.oria run scoreboard players get #max stdtest.oria
 execute store result storage stdtest:runtime "stack"[-1]."locals"[2] int 1 run scoreboard players get #s2 stdtest.oria
 execute store result storage stdtest:runtime "stack"[-1]."locals"[1] int 1 run scoreboard players get #s3 stdtest.oria

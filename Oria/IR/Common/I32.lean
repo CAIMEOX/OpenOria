@@ -51,4 +51,25 @@ public theorem divide_pos (a b : Int32) (positive : 0 < b.toInt) :
     rw [if_pos (correction.mpr h), if_neg h, sb]
     simp
 
+/-- Java scoreboard remainder. A nonzero result has the sign of the divisor. -/
+@[expose] public def modulo (left right : Int32) : Option Int32 :=
+  if right = 0 then none else some (.ofInt (left.toInt.fmod right.toInt))
+
+/-- A zero divisor takes the Failure exit. -/
+@[simp] public theorem modulo_zero (x : Int32) : modulo x 0 = none := by simp [modulo]
+
+/-- A nonzero divisor always produces a remainder. -/
+public theorem modulo_eq_none (x y : Int32) : modulo x y = none ↔ y = 0 := by simp [modulo]
+
+/-- For positive divisors the signed remainder is Euclidean. -/
+public theorem modulo_pos (x y : Int32) (hy : 0 < y.toInt) :
+    modulo x y = some (.ofInt (x.toInt % y.toInt)) := by
+  have nz : y ≠ 0 := by intro h; subst y; simp [Int32.toInt_zero] at hy
+  simp [modulo, nz, Int.fmod_eq_emod_of_nonneg _ (Int.le_of_lt hy)]
+
+/-- Remainder by one always succeeds with zero. -/
+@[simp] public theorem modulo_one (x : Int32) : modulo x 1 = some 0 := by
+  rw [modulo_pos _ _ (by decide)]
+  simp
+
 end Oria.I32

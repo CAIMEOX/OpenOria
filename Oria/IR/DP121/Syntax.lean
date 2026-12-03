@@ -4,23 +4,11 @@ public import Oria.Datapack.Resource
 public import Oria.Command.Argument
 public import Oria.IR.DP121.CommandPlan
 public import Oria.IR.DP121.Storage
+public import Oria.IR.DP121.Score
 
 namespace Oria.Target.DP121
 
 open Oria.Command
-
-/-- A scoreboard holder token kept distinct from every other command token. -/
-public structure ScoreHolder where
-  private mk ::
-  token : SyntaxToken
-  deriving BEq, DecidableEq, Repr
-
-namespace ScoreHolder
-
-@[expose] public def ofToken (token : SyntaxToken) : ScoreHolder :=
-  private_decl% ⟨token⟩
-
-end ScoreHolder
 
 /-- One exact scoreboard location. -/
 public structure Score where

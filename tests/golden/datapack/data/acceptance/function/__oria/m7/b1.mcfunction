@@ -6,6 +6,4 @@ scoreboard players add #heap_count acceptance.oria 1
 scoreboard players set #r0 acceptance.oria 0
 scoreboard players operation #r0 acceptance.oria -= #heap_count acceptance.oria
 function acceptance:__oria/m9/b0
-scoreboard players operation #r0 acceptance.oria = #ret0 acceptance.oria
-scoreboard players operation #ret0 acceptance.oria = #r0 acceptance.oria
 return 0

@@ -25,6 +25,28 @@ public final class LanguageAcceptance {
         PlayerAcceptance.server(t, "scoreboard players set " + name + " ledger.points " + value);
     }
 
+    private static final int[][] MODULO_CASES = {
+        {7, 3, 1, 1}, {-7, 3, 1, 2}, {7, -3, 1, -2}, {-7, -3, 1, -1},
+        {Integer.MIN_VALUE, -1, 1, 0}, {Integer.MAX_VALUE, Integer.MIN_VALUE, 1, -1},
+        {Integer.MIN_VALUE, Integer.MAX_VALUE, 1, Integer.MAX_VALUE - 1}, {42, 0, 0, 0}
+    };
+
+    private static void nativeArithmetic(GameTestHelper t) {
+        for (int[] c : MODULO_CASES) {
+            set(t, "#lhs", c[0]);
+            set(t, "#rhs", c[1]);
+            set(t, "#status", -1);
+            set(t, "#result", -1);
+            PlayerAcceptance.server(t, "execute store success score #status ledger.points store result score #result ledger.points " +
+                "run scoreboard players operation #lhs ledger.points %= #rhs ledger.points");
+            score(t, "#status", c[2]);
+            score(t, "#result", c[3]);
+            score(t, "#lhs", c[2] == 0 ? c[0] : c[3]);
+            score(t, "#rhs", c[1]);
+        }
+        System.out.println("ORIA_NATIVE_MODULO passed " + MODULO_CASES.length + " signed result, success and destination cases");
+    }
+
     private static void absent(GameTestHelper t, String name) {
         var board = t.getLevel().getScoreboard();
         t.assertTrue(board.getPlayerScoreInfo(ScoreHolder.forNameOnly(name),
@@ -223,7 +245,19 @@ public final class LanguageAcceptance {
 
     private static void run(GameTestHelper t) {
         var source = t.getLevel().getServer().createCommandSourceStack().withLevel(t.getLevel());
+        nativeArithmetic(t);
+        StoreReceipts.check(t);
         for (String ns : new String[]{"ledger", "ledgerstack"}) {
+            for (int[] c : MODULO_CASES) {
+                set(t, "#lhs", c[0]); set(t, "#rhs", c[1]);
+                invoke(t, source, ns, "arithmetic");
+                score(t, "#status", c[2]);
+                score(t, "#result", c[2] == 0 ? -999 : c[3]);
+                score(t, "#min", Math.min(c[0], c[1]));
+                score(t, "#max", Math.max(c[0], c[1]));
+            }
+            result(t, source, ns, "alternating", 5, 14, 0);
+            result(t, source, ns, "alternating", -3, 6, 0);
             records(t, source, ns);
             ledger(t, source, ns);
             control(t, source, ns);

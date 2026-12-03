@@ -27,7 +27,7 @@ public def emit {params : Nat} (ctx : Calling.Context program k) (path : String)
     Stack.move ⟨.score ctx.bank.registers[r],
       .loc (.storage (Stack.slot ctx.storage .current .saved index))⟩
   let returns := callee.typeCorrect ▸
-    ((ctx.plan.functions.get callee.index).returns.map (Option.map (Calling.resultPlace ctx)))
+    ((ctx.plan.functions.get callee.index).returns.map (Option.map (Calling.resultPlace ctx .current)))
   let outputs ← (List.finRange (canFail.toNat + 1)).filterMapM fun channel => do
     let flag := canFail && channel.val == 0
     if (if flag then scope.captureSuccess else scope.captureResult) then

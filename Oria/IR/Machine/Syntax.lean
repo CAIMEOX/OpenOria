@@ -7,6 +7,7 @@ public import Oria.Command.Execute
 public import Init.Data.Vector.OfFn
 public import Oria.IR.Representation.Syntax
 public import Oria.IR.Common.Nbt
+public import Oria.IR.Common.Score
 
 namespace Oria.IR.Machine
 
@@ -39,8 +40,8 @@ public structure Edge (layout : List Nat) (n : Nat) where
 
 /-- Commands and calls produce ordinary scalar result tuples. -/
 public inductive Op (functions : List Signature) (n : Nat) : Nat → Type where
-  /-- Native success followed by a quotient, whose value is used only on success. -/
-  | division : Atom n → Atom n → Op functions n 2
+  /-- Native success followed by a word, whose value is used only on success. -/
+  | divRem : DivOp → Atom n → Atom n → Op functions n 2
   | checkpoint : (forced : Bool) → Op functions n 0
   | nbt {as : List ObjTy} {a : ObjTy} : (operation : Nbt.Op as a) → Args (fun _ => Atom n) as →
       Op functions n operation.width
@@ -50,6 +51,8 @@ public inductive Op (functions : List Signature) (n : Nat) : Nat → Type where
   | tag : Atom n → Op functions n 1
   | project {slots : Nat} : Representation.HeapLayout slots → Atom n → Op functions n slots
   | promote : ObjTy → Atom n → Op functions n 1
+  | scoreGet : Oria.IR.Score.Key → Op functions n 1
+  | scoreSet : Oria.IR.Score.Key → Atom n → Op functions n 0
   | rootGet {slots : Nat} : Representation.RootLayout slots → Op functions n slots
   | rootSet {slots : Nat} : Representation.RootLayout slots → Vector (Atom n) slots → Op functions n 0
   | refNew {slots : Nat} : Representation.HeapLayout slots → Vector (Atom n) slots → Op functions n 1

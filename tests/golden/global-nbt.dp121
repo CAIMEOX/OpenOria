@@ -34,12 +34,9 @@ function global_test:__oria/globals/load
 scoreboard players set #phase global_test.oria 0
 
 data/global_test/function/__oria/m0/b0.mcfunction
-scoreboard players set #r1 global_test.oria 0
-scoreboard players set #r0 global_test.oria 0
 execute store success score #r1 global_test.oria run execute store result score #r0 global_test.oria run data get storage global_test:state "buffer"."count" 1
 execute unless score #r1 global_test.oria matches 1 run return run function global_test:__oria/m0/b3
 scoreboard players add #r0 global_test.oria 1
-scoreboard players set #s2 global_test.oria 0
 execute store success score #s2 global_test.oria run data modify storage global_test:state "buffer"."count" set compute default integer {"type":"minecraft:score","target":{"type":"minecraft:fixed","name":"#r0"},"score":"global_test.oria"}
 scoreboard players operation #r0 global_test.oria = #s2 global_test.oria
 execute unless score #r0 global_test.oria matches 1 run return run function global_test:__oria/m0/b3

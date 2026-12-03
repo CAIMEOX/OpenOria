@@ -11,16 +11,17 @@ open Oria.IR Oria.Target.DP121
 private def copy (target : Place) (source : Transfer.Source Place) : List (Command .plain) :=
   if source == .loc target then [] else [Stack.move ⟨target, source⟩]
 
-/-- Scalar memory operands use a fixed scratch; register sources stay in place. -/
+/-- Use a register as-is, a pooled score for a literal, or a scratch for a spilled word. -/
 public def operand (scratch : Score) : Transfer.Source Place → List (Command .plain) × Score
   | .loc (.score score) => ([], score)
+  | .imm word => ([], ⟨.pooled word, scratch.objective⟩)
   | source => (copy (.score scratch) source, scratch)
 
 private def arithmetic {k : Nat} (bank : Layout k) (op : Oria.Command.ScoreOp) (target : Place)
     (left right : Transfer.Source Place) : List (Command .plain) :=
   let out := match target with | .score score => score | .storage _ => bank.scratch[2]
   let (left, right) :=
-    if (op == .add || op == .multiply) && right == .loc (.score out) then (right, left)
+    if (op == .add || op == .multiply || op == .minimum || op == .maximum) && right == .loc (.score out) then (right, left)
     else (left, right)
   let (beforeRight, rhs) :=
     if right == .loc (.score out) && left != .loc (.score out) then
@@ -42,7 +43,7 @@ private def immediate {k : Nat} (bank : Layout k) (subtract : Bool) (target : Pl
 
 /-- Capture native scoreboard failure and quotient separately, reading both operands
 before publishing either result into possibly aliased homes. -/
-public def division {k : Nat} (bank : Layout k) (targets : Vector (Option Place) 2)
+public def divRem {k : Nat} (op : DivOp) (bank : Layout k) (targets : Vector (Option Place) 2)
     (left right : Transfer.Source Place) : List (Command .plain) :=
   let out := match targets[1] with
     | some (.score s) => if targets[0] == targets[1] then bank.scratch[2] else s
@@ -54,7 +55,7 @@ public def division {k : Nat} (bank : Layout k) (targets : Vector (Option Place)
     if right == .loc (.score out) && left != .loc (.score out) then
       (copy (.score bank.scratch[0]) right, bank.scratch[0])
     else operand bank.scratch[0] right
-  let command := Command.scoreboard (mode := .plain) (.operation out .divide rhs)
+  let command := Command.scoreboard (mode := .plain) (.operation out (if op == .quotient then .divide else .modulo) rhs)
   prepare ++ copy (.score out) left ++
     [if targets[0].isSome then .store .success (.score success) command else command] ++
     (targets[0].toList.flatMap fun target => copy target (.loc (.score success))) ++
@@ -126,6 +127,8 @@ public def binary {k : Nat} {a b c : ObjTy}
       | .imm r => immediate bank true target left r
       | _ => arithmetic bank .subtract target left right
   | .mul => arithmetic bank .multiply target left right
+  | .min => arithmetic bank .minimum target left right
+  | .max => arithmetic bank .maximum target left right
   | .le => compare bank .lessOrEqual target left right
   | .lt => compare bank .less target left right
   | .eq | .beq => compare bank .equal target left right

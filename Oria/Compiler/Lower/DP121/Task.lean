@@ -73,8 +73,8 @@ private structure Context (p : Machine.Program s) (k : Nat) where
   ref : NameRef
   emit : Emitter p
 
-private def score (c : Context p k) (name : Oria.Command.SyntaxToken) : Score :=
-  ⟨.ofToken name, c.physical.config.objective⟩
+private def score (c : Context p k) (name : Oria.Command.SyntaxToken) (h : OrdinaryName name := by decide) : Score :=
+  ⟨.ofToken name h, c.physical.config.objective⟩
 
 private def location (c : Context p k) (key : String) : StoragePath :=
   ⟨c.physical.storage, .key key⟩
@@ -280,7 +280,8 @@ public structure Generated where
 /-- Compile one controlled server task workspace. Coroutine frames retain call continuations;
 only register words live at a parked boundary are copied, and the arena stays resident. -/
 public def generate (physical : Calling.Context p k) (known : Vector Bool (Machine.signatures p.table s).length)
-    (emitOp : Emitter p) (sync : List PackedFunction) (roots : List (Member p)) : Except Diagnostic Generated := do
+    (emitOp : Emitter p) (sync : List PackedFunction) (roots : List (Member p))
+    (owners : Std.HashMap String Lean.Name := {}) : Except Diagnostic Generated := do
   let all := ((List.finRange (Machine.signatures p.table s).length).flatMap fun i =>
     if known[i] then (List.finRange (p.definitionAt i).layout.length).flatMap fun b =>
       sites known i b 0 (some (.block (b == (p.definitionAt i).entry.index))) ((p.definitionAt i).blocks.get b)
@@ -293,6 +294,8 @@ public def generate (physical : Calling.Context p k) (known : Vector Bool (Machi
   if all.size + known.size > 2147483647 then throw (.invalidTask "task label exceeds I32")
   let c : Context p k := ⟨physical, known, ids, ← planReturns name numbered resumable, name, emitOp⟩
   let mut functions := sync
+  let mut labels := owners
+  let owner (i : Member p) := s.members[Machine.memberPosition p.table s i].source
   let mut regions := #[]
   let mut resumed : List (Nat × FunctionRef .plain) := []
   let wake ← c.ref "resume"
@@ -305,10 +308,13 @@ public def generate (physical : Calling.Context p k) (known : Vector Bool (Machi
     let x := site.point
     let emitted ← emit c x site.body
     let entry ← pointRef c.ref x "body"
+    labels := labels.insert entry.id.render (owner x.member)
+    for ⟨_, helper⟩ in emitted.helpers do labels := labels.insert helper.ref.id.render (owner x.member)
     functions := functions ++ definition entry emitted.commands :: emitted.helpers
     if let .block false := site.kind then continue
     let park ← pointRef c.ref x "park"
     let restoreFn ← pointRef c.ref x "restore"
+    labels := (labels.insert park.id.render (owner x.member)).insert restoreFn.id.render (owner x.member)
     let regs ← registers c x (← live c x site.body)
     let n ← id c x
     let cursor := score c "#heap_count"
@@ -355,7 +361,7 @@ public def generate (physical : Calling.Context p k) (known : Vector Bool (Machi
       else do
         let outputs ← if s.members[Machine.memberPosition p.table s root].signature.grade.canFail then do
           let some (some result) := plan.returns.toArray[0]? | throw (.invalidTask "missing task failure exit")
-          pure [⟨Place.score (score c "#task.result"), .loc (Calling.resultPlace physical result)⟩]
+          pure [⟨Place.score (score c "#task.result"), .loc (Calling.resultPlace physical .current result)⟩]
           else pure []
         pure ([Command.scoreboard (.set (score c "#task.result") 1)] ++
           (← Calling.invoke physical root #[] (fun _ => pure []) (fun _ => pure outputs)) ++
@@ -375,6 +381,7 @@ public def generate (physical : Calling.Context p k) (known : Vector Bool (Machi
         Stack.begin physical.storage ++ [Stack.push physical.storage ⟨if known[root] then plan.slots else 0, 0, 0⟩ (c.returns[root].tag 0),
           .data (.setValue (location c "cursor") (.int 0)),
           Phase.leave physical.config.objective, .schedule wake, .returnValue 0])]
+    labels := ((labels.insert initial.id.render (owner root)).insert park.id.render (owner root)).insert start.id.render (owner root)
     regions := regions.push (initial, park)
     resumed := resumed ++ [(n, initial)]
     starts := starts.insert root.val start
@@ -383,6 +390,6 @@ public def generate (physical : Calling.Context p k) (known : Vector Bool (Machi
   functions := definition exhausted (stop c 4) :: functions
   return ⟨functions, starts, (stop c 0).dropLast.dropLast,
     ⟨regions, wake, dispatch, exhausted, physical.storage, physical.config.objective,
-      physical.config.sliceBudget⟩⟩
+      physical.config.sliceBudget, labels⟩⟩
 
 end Oria.Lower.DP121.Task

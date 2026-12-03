@@ -27,7 +27,7 @@ private def hole {n : Nat} {a : ObjTy} (value : Atom n) : Usage :=
 
 private def operation {f : List IR.Machine.Signature} {n m : Nat} : Op f n m → Usage
   | .allocate .. => { arena := true }
-  | .checkpoint _ => {}
+  | .checkpoint _ | .scoreGet _ | .scoreSet .. => {}
   | .tag _ | .project .. => { projection := true }
   | .promote .. => { memory := true }
   | .rootGet _ | .rootSet .. | .refNew .. | .refGet .. | .refSet .. => { memory := true }
@@ -44,7 +44,7 @@ private def operation {f : List IR.Machine.Signature} {n m : Nat} : Op f n m →
       (fun {a} value next => (hole (a := a) value).union (next value)) (fun _ => {})
   | .execute scope _ _ _ => scope.traverseK
       (fun {a} value next => (hole (a := a) value).union (next value)) (fun _ => {})
-  | .unary .. | .binary .. | .division .. | .call .. => {}
+  | .unary .. | .binary .. | .divRem .. | .call .. => {}
 
 /-- Lean's dependency-first SCC order computes the same storage union for every recursive member.
 The scan consumes Machine operations and allocation results, before entry wrappers are emitted. -/

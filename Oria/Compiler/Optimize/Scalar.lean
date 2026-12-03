@@ -12,6 +12,8 @@ public def binary {a b c : ObjTy} : BinaryOp a b c → Int32 → Int32 → Int32
   | .add, a, b => a + b
   | .sub, a, b => a - b
   | .mul, a, b => a * b
+  | .min, a, b => min a b
+  | .max, a, b => max a b
   | .le, a, b => word (Condition.test .le a b)
   | .lt, a, b => word (Condition.test .lt a b)
   | .eq, a, b => word (Condition.test .eq a b)
@@ -32,8 +34,10 @@ public def fold {f : List Machine.Signature} {n m : Nat} : Op f n m → Option (
   | .binary .eq l r | .binary .beq l r | .binary .le l r =>
       if l == r then some #v[.lit 1] else none
   | .binary .lt l r => if l == r then some #v[.lit 0] else none
-  | .division v (.lit 1) => some #v[.lit 1, v]
-  | .division (.lit l) (.lit r) => (Oria.I32.divide l r).map fun v => #v[.lit 1, .lit v]
+  | .binary .min l r | .binary .max l r => if l == r then some #v[l] else none
+  | .divRem .remainder _ (.lit 1) => some #v[.lit 1, .lit 0]
+  | .divRem .quotient v (.lit 1) => some #v[.lit 1, v]
+  | .divRem op (.lit l) (.lit r) => (op.eval l r).map fun v => #v[.lit 1, .lit v]
   | _ => none
 
 end Oria.Optimize.Scalar

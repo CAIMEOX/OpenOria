@@ -20,6 +20,7 @@ public structure Config where
   rootNames : Std.HashMap Lean.Name ResourceId := {}
   collectors : Array ((g : Grade) × PublicFunctionPath × IR.DeclRef ⟨[], .unit, g⟩) := #[]
   globals : Array IR.Nbt.GlobalDecl := #[]
+  scores : Array IR.Score.Decl := #[]
   /-- Pack-owned data keeps its namespace when task code uses a separate workspace. -/
   dataNamespace : ResourceNamespace := resourceNamespace
   registerBudget : Nat := 128
@@ -38,6 +39,10 @@ public def Config.memory (config : Config) : Except Diagnostic Oria.Runtime.Conf
   let storage ← (ResourceId.parse (config.dataNamespace.render ++ ":persistent")).mapError (fun
     | .invalidResourceId value => .invalidResourceId value)
   pure ⟨config.resourceNamespace, storage, ← config.runtime, config.objective⟩
+
+/-- Resolve one table cell in the owning pack, also when emitting a task workspace. -/
+@[expose] public def Config.cell (config : Config) (key : IR.Score.Key) : Score :=
+  ⟨.managed config.dataNamespace key, config.objective⟩
 
 /-- Qualify a native global using its owning pack, independently of function placement. -/
 public def Config.global (config : Config) (ref : IR.Nbt.GlobalRef) : Except Diagnostic StoragePath := do

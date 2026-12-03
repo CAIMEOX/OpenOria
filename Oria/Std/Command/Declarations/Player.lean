@@ -17,6 +17,7 @@ open Oria.Command (ArgCodec)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.scoreboardWrite ||| Eff.random ||| Eff.hud ||| Eff.chat
   } := {
     key := `minecraft.std.gameMode
+    cost := none
     template := .positional ["gamemode"] }
 
 /-- Set the server's default mode. -/
@@ -26,6 +27,7 @@ open Oria.Command (ArgCodec)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.scoreboardWrite ||| Eff.random ||| Eff.hud ||| Eff.chat
   } := {
     key := `minecraft.std.defaultGameMode
+    cost := none
     template := .positional ["defaultgamemode"] }
 
 /-- Add experience. -/
@@ -62,6 +64,7 @@ open Oria.Command (ArgCodec)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.scoreboardWrite ||| Eff.random ||| Eff.hud ||| Eff.chat
   } := {
     key := `minecraft.std.recipeGive
+    cost := none
     template := .positional ["recipe", "give"] }
 
 /-- Remove selected recipes. -/
@@ -80,6 +83,7 @@ open Oria.Command (ArgCodec)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.scoreboardWrite ||| Eff.random ||| Eff.hud ||| Eff.chat
   } := {
     key := `minecraft.std.enchant
+    cost := none
     template := .positional ["enchant"] }
 
 /-- Apply generic damage. -/
@@ -89,6 +93,7 @@ open Oria.Command (ArgCodec)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.scoreboardWrite ||| Eff.random ||| Eff.hud ||| Eff.chat
   } := {
     key := `minecraft.std.damage
+    cost := none
     template := .positional ["damage"] }
 
 /-- Apply attributed damage. -/
@@ -98,6 +103,7 @@ open Oria.Command (ArgCodec)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.scoreboardWrite ||| Eff.random ||| Eff.hud ||| Eff.chat
   } := {
     key := `minecraft.std.damageFrom
+    cost := none
     template := .positional ["damage"] }
 
 /-- Grant advancement progress and native rewards. -/
@@ -109,6 +115,7 @@ open Oria.Command (ArgCodec)
       Eff.persistentAlloc
   } := {
     key := `minecraft.std.advancementGrant
+    cost := none
     template := .positional ["advancement", "grant"] }
 
 /-- Revoke advancement progress. -/

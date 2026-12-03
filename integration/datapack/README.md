@@ -16,6 +16,7 @@ Separate artifact tests compare emitted files and a downstream Lake suite checks
 | `scripts/rps-test --tasks` | Cooperative parking, recursive continuations, quota, cancellation, and task memory |
 | `scripts/rps-test --merge-sort` | Native-list sorting, full output comparison, checkpoints, and buffer lifetime |
 | `scripts/rps-test --globals` | Typed global storage, reload/schema gates, native copies, and task interference |
+| `scripts/rps-test --scores` | Constant and mutable score tables at register budgets 128, 8 and 6; reload, schema recovery, and interleaved task slices |
 | `scripts/lake-test` | Isolated downstream-package builds and incremental datapack export |
 
 The server runners use Java 25 and verify the server SHA-1 from
@@ -176,6 +177,16 @@ missing compound fields; repeated equal writes and out-of-bounds writes retain n
 global access uses neither arena allocation nor function macros. Source diagnostics and
 kernel proofs cover registration, field-only root paths, codec correspondence, and absolute
 path normalization. See [GlobalNbt](../../Oria/Proofs/GlobalNbt.lean).
+
+## Managed score tables
+
+`scripts/rps-test --scores` runs the [score-table fixture](../../Oria/Proofs/Fixtures/ScoreTables.lean)
+with 128, 8 and 6 physical registers. A reload must preserve mutable words, restore declared
+constants, and retain unrelated native storage. The test corrupts the score manifest and removes
+one initialized word in turn, then checks that entries become available after repair. A scheduled
+task reads a scalar, yields to an ordinary entry that changes it, and writes the observed difference
+to a distinct array element on resume. A final asynchronous Minecraft resource reload restores both
+a declared constant and a pooled arithmetic operand while retaining the computed mutable results.
 
 ## Downstream Lake acceptance
 

@@ -117,7 +117,6 @@ open Oria.Command (ArgCodec)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.scoreboardWrite ||| Eff.random
   } := {
     key := `minecraft.std.scoreAdd
-    cost := some 1
     template := .positional ["scoreboard", "players", "add"] }
 
 /-- Subtract a nonnegative amount from selected scores and return their new sum. -/
@@ -127,7 +126,6 @@ open Oria.Command (ArgCodec)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.scoreboardWrite ||| Eff.random
   } := {
     key := `minecraft.std.scoreRemove
-    cost := some 1
     template := .positional ["scoreboard", "players", "remove"] }
 
 /-- Discovery, chat, information, and score updates in the standard catalog. -/

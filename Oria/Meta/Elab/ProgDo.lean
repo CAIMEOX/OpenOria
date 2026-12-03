@@ -7,7 +7,9 @@ public meta import Oria.Meta.Elab.Program.Internal
 public meta import Oria.Meta.Elab.Constructor
 public meta import Oria.Meta.Elab.NbtAccess
 meta import all Oria.Meta.Elab.Program.Internal
+public meta import Lean.Meta.ProdN
 meta import Lean.Elab.BuiltinDo
+public meta import Oria.Effect.Labels
 public meta import Qq.MetaM
 public meta import Lean.Meta.Tactic.Simp.Main
 
@@ -302,24 +304,12 @@ private meta def normalizeGrade (g : Expr) : MetaM Simp.Result := do
     return .visit { expr := reduced }
   return (← Simp.mainCore g ctx (methods := { methods with post })).1
 
-private meta def rowDocument (n : Nat) (names : List (Nat × String)) : Std.Format :=
-  let labels := names.filterMap fun (bit, name) =>
-    if n &&& bit != 0 then some (Std.Format.text name) else none
-  Std.Format.group <| "{" ++ Std.Format.joinSep labels ("," ++ Std.Format.line) ++ "}"
-
 private meta def gradeDocument? (g : Expr) : TermElabM (Option Std.Format) := do
   let req ← mkAppM ``BitVec.toNat #[mkProj ``Grade 0 g]
   let eff ← mkAppM ``BitVec.toNat #[mkProj ``Grade 1 g]
   let some req ← getNatValue? (← withTransparency .all <| whnf req) | return none
   let some eff ← getNatValue? (← withTransparency .all <| whnf eff) | return none
-  let required := rowDocument req [
-    (1, "executor"), (2, "position"), (4, "rotation"), (8, "dimension"), (16, "anchor")]
-  let effects := rowDocument eff [
-    (1, "world"), (2, "scoreboardRead"), (4, "scoreboardWrite"), (8, "persistentRead"),
-    (16, "persistentWrite"), (32, "persistentAlloc"), (64, "random"), (128, "chat"),
-    (256, "dialog"), (512, "sound"), (1024, "hud"), (2048, "failure"), (4096, "suspend"),
-    (8192, "memoryRead"), (16384, "memoryWrite")]
-  return some (Std.Format.group <| "requires " ++ required ++ Std.Format.line ++ "effects " ++ effects)
+  return some ((⟨BitVec.ofNat 8 req, BitVec.ofNat 16 eff⟩ : Grade).format)
 
 /-- Normalize a computation's static annotation before it enters a dependent continuation. -/
 private meta def normalizeComputation (body : Expr) : TermElabM Expr := do
@@ -437,8 +427,36 @@ public meta def elaborateRec : Lean.Elab.Do.DoElab := fun stx dec => do
       xs.allM fun x => return (← Program.Internal.carrier? (← inferType x)).isSome
     candidates := candidates.push (declaration, view, type, object)
   unless candidates.any (·.2.2.2) do saved.restore; throwUnsupportedSyntax
-  unless candidates.size == 1 do
-    throwErrorAt stx "an Oria runtime `let rec` binds one function"
+  if candidates.size > 1 then
+    let mut names := #[]
+    let mut types := #[]
+    let mut terms := #[]
+    for (declaration, view, ty, object) in candidates do
+      unless object do throwErrorAt view.id "members of an object recursion group must return Prog"
+      unless declaration[1].isNone && declaration[3].getArgs.all Syntax.isNone do
+        throwErrorAt declaration "a runtime recursive member takes a typed signature and body"
+      if (← instantiateMVars ty).hasExprMVar then throwErrorAt view.id "expected a fully annotated runtime signature"
+      let binders := view.binders.map (fun b => (⟨b⟩ : TSyntax ``Lean.Parser.Term.funBinder))
+      let value : Term := ⟨view.value⟩
+      terms := terms.push (← if binders.isEmpty then pure value else `(fun $binders* => $value))
+      names := names.push view.id
+      types := types.push ty
+    let tupleTy ← mkProdN (types.push (mkConst ``Unit)) 0
+    let dec ← dec.ensureUnitAt stx
+    return ← withLocalDeclD `siblings tupleTy fun tuple => do
+      let mut projections := #[]
+      let mut suffix := tuple
+      for _ in names do
+        let (x, _, xs, _) ← getProdFields suffix (← inferType suffix)
+        projections := projections.push x
+        suffix := xs
+      withLocalDeclsDND ((names.map Syntax.getId).zip types) fun locals => do
+        for (id, x) in names.zip locals do Term.addLocalVarInfo id x
+        let bodies ← (terms.zip types).mapM fun (t, ty) => Term.elabTermEnsuringType t ty
+        let (defs, _) ← mkProdMkN (bodies.push (mkConst ``Unit.unit)) 0
+        let entry ← dec.continueWithUnit
+        let abstraction := fun (e : Expr) => mkLambdaFVars #[tuple] (e.replaceFVars locals projections)
+        mkAppM ``Prog.letRec #[← abstraction defs, ← abstraction entry]
   let some (declaration, view, type, _) := candidates[0]?
     | throwErrorAt stx "missing runtime recursive declaration"
   unless declaration[1].isNone && declaration[3].getArgs.all Syntax.isNone do

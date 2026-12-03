@@ -37,6 +37,7 @@ open Oria.Command (ArgCodec)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.scoreboardWrite ||| Eff.random ||| Eff.hud ||| Eff.sound
   } := {
     key := `minecraft.std.placeFeature
+    cost := none
     template := .positional ["place", "feature"] }
 
 /-- Generate a jigsaw pool from a named connector. -/
@@ -46,6 +47,7 @@ open Oria.Command (ArgCodec)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.scoreboardWrite ||| Eff.random ||| Eff.hud ||| Eff.sound
   } := {
     key := `minecraft.std.placeJigsaw
+    cost := none
     template := .positional ["place", "jigsaw"] }
 
 /-- Generate a registered structure using the world's generator. -/
@@ -55,6 +57,7 @@ open Oria.Command (ArgCodec)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.scoreboardWrite ||| Eff.random ||| Eff.hud ||| Eff.sound
   } := {
     key := `minecraft.std.placeStructure
+    cost := none
     template := .positional ["place", "structure"] }
 
 /-- Place a structure template with explicit transformation and randomness settings. -/
@@ -64,6 +67,7 @@ open Oria.Command (ArgCodec)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.scoreboardWrite ||| Eff.random ||| Eff.hud ||| Eff.sound
   } := {
     key := `minecraft.std.placeTemplate
+    cost := none
     template := .positional ["place", "template"] }
 
 /-- List the current dimension's tracked waypoint transmitters. -/

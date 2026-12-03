@@ -157,8 +157,8 @@ public def appendFrom {l m a b c : Type} [r : Repr a] [Repr b] [s : Repr c]
       let q := { q.map (fun x => (x.weakenMany bs).weakenMany as)
           with requirements := suffix.requirements }
       let op : IR.Nbt.Op (as ++ (bs ++ cs)) .unit :=
-        .exportRef (root.rename ρ) (p.map (fun x => ρ x)) t q
-      simpa only [op, IR.Nbt.Op.grade, t, q] using
+        .exportRef (root.rename ρ) (p.map (fun x => ρ x)) (.ofFragment t) q
+      simpa only [op, IR.Nbt.Op.grade, IR.Nbt.WriteTarget.fragment_ofFragment, t, q] using
         (perform (.memory (.nbt op) ((xs.append (ys.append zs)).map revealEncoded)) : Prog op.grade Unit)
 
 end Oria.Nbt

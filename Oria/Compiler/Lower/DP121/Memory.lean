@@ -40,18 +40,15 @@ public def project {k : Nat} (config : Config) (bank : Layout k) (path : String)
       let (prepare, source) ← match space with
         | .persistent => pure (Persistent.Runtime.address memory pointer, Persistent.Runtime.source memory)
         | .either =>
-            let (copy, original) := match pointer with
-              | .inl p => ([Command.scoreboard (.set index p)], index)
-              | .inr p => ([], p)
-            let commands := copy ++ [
-              .scoreboard (.set selected 0),
-              .when .positive (.matches original (.atLeast 1)) (.scoreboard (.set selected 1))]
+            let commands := [match pointer with
+              | .inl p => Command.scoreboard (.set selected p)
+              | .inr p => .scoreboard (.operation selected .assign p)]
             let commands := match pointer with
               | .inl p => commands ++ [.scoreboard (.set index (if p > 0 then p - 1 else -1 - p))]
               | .inr p => commands ++ [
                   .scoreboard (.set index (-1)),
-                  .when .positive (.matches selected (.exact 0)) (.scoreboard (.operation index .subtract p)),
-                  .when .positive (.matches selected (.exact 1)) (.scoreboard (.operation index .add p))]
+                  .when .negative (.matches selected (.atLeast 1)) (.scoreboard (.operation index .subtract p)),
+                  .when .positive (.matches selected (.atLeast 1)) (.scoreboard (.operation index .add p))]
             pure (commands ++ [.store .result (.storageI32 p0) (.scoreboard (.get index))],
               Persistent.Runtime.source memory)
         | .ephemeral => throw (.unsupportedMachineLowering .anonymous)
@@ -66,10 +63,10 @@ public def project {k : Nat} (config : Config) (bank : Layout k) (path : String)
         match space with
         | .either => [
             FunctionLine.macro (.ofCommand
-              (.when .positive (.matches selected (.exact 0)) (readAt memory.runtime "arena")) (by
+              (.when .negative (.matches selected (.atLeast 1)) (readAt memory.runtime "arena")) (by
                 cases target <;>
                   simp [readAt, Command.parameterCount, DataCommand.parameterCount, DataPath.parameterCount])),
-            .macro (.ofCommand (.when .positive (.matches selected (.exact 1)) p) (by
+            .macro (.ofCommand (.when .positive (.matches selected (.atLeast 1)) p) (by
               cases target <;>
                 simp [p, readAt, Command.parameterCount, DataCommand.parameterCount, DataPath.parameterCount]))]
         | _ => [FunctionLine.macro (.ofCommand p (by

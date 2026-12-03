@@ -9,21 +9,27 @@ require Qq from git
   "https://github.com/leanprover-community/quote4.git" @ "v4.31.0-rc2"
 
 @[default_target]
-lean_lib Oria
+lean_lib Oria where
+  roots := #[`Oria, `Oria.Datapack]
 lean_lib OriaTests
 
 lean_exe «oria-export» where
   root := `tools.Datapack
   supportInterpreter := true
 
-private def datapackJob (mod : Lake.Module) (zip : Bool) : FetchM (Job FilePath) := do
+private inductive PackFacet where | directory | zip | report
+  deriving BEq
+
+private def datapackJob (mod : Lake.Module) (facet : PackFacet) : FetchM (Job FilePath) := do
   let tool ← «oria-export».fetch
   let source ← mod.leanArts.fetch
-  let destination := mod.pkg.buildDir / (if zip then "datapack-zips" else "datapacks") / mod.name.toString
+  let directory := match facet with | .zip => "datapack-zips" | .directory => "datapacks" | .report => "datapack-reports"
+  let destination := mod.pkg.buildDir / directory / mod.name.toString
   let inventory := destination / "manifest.json"
   tool.bindM fun exe => source.mapM fun _ => do
     let mut args := #[mod.name.toString, destination.toString]
-    if zip then
+    if facet == .report then args := args.push "--report"
+    if facet == .zip then
       let mode := (← IO.getEnv "ORIA_ZIP_COMPRESSION").getD "deflate"
       addPureTrace mode "ZIP compression"
       args := args.push "--zip"
@@ -41,10 +47,10 @@ private def datapackJob (mod : Lake.Module) (zip : Bool) : FetchM (Job FilePath)
     return destination
 
 /-- Export the datapacks declared by this module into its package's build directory. -/
-module_facet datapack (mod) : FilePath := datapackJob mod false
+module_facet datapack (mod) : FilePath := datapackJob mod .directory
 
 /-- Produce one installable ZIP per declaration, directly from checked artifacts. -/
-module_facet datapackZip (mod) : FilePath := datapackJob mod true
+module_facet datapackZip (mod) : FilePath := datapackJob mod .zip
 
 /-- Export each module's own datapack declarations, following the library's module selection. -/
 library_facet datapack (lib) : Array FilePath := do
@@ -64,6 +70,17 @@ package_facet datapackZip (pkg) : Array FilePath := do
   let jobs ← pkg.leanLibs.mapM (fetch <| ·.facet `datapackZip)
   return (Job.collectArray jobs).map (·.flatten)
 
+/-- Export JSON and text profiles computed from this module's compiled declarations. -/
+module_facet datapackReport (mod) : FilePath := datapackJob mod .report
+
+library_facet datapackReport (lib) : Array FilePath := do
+  let modules ← (← lib.modules.fetch).await
+  pure <| Job.collectArray <| ← modules.mapM (fetch <| ·.facet `datapackReport)
+
+package_facet datapackReport (pkg) : Array FilePath := do
+  let jobs ← pkg.leanLibs.mapM (fetch <| ·.facet `datapackReport)
+  return (Job.collectArray jobs).map (·.flatten)
+
 lean_exe «oria-teleport» where root := `examples.Teleport
 lean_exe «oria-dice» where root := `examples.Dice
 lean_exe «oria-trigger» where root := `examples.Trigger
@@ -76,6 +93,7 @@ lean_exe «value-types-artifact-test» where root := `tests.ValueTypesArtifact
 lean_exe «failure-artifact-test» where root := `tests.FailureArtifact
 lean_exe «optimization-artifact-test» where root := `tests.OptimizationArtifact
 lean_exe «task-artifact-test» where root := `tests.TaskArtifact
+lean_exe «score-table-artifact-test» where root := `tests.ScoreTableArtifact
 lean_exe «register-artifact-test» where root := `tests.RegisterArtifact
 lean_exe «calls-artifact-test» where root := `tests.CallsArtifact
 lean_exe «nbt-artifact-test» where root := `tests.NbtArtifact

@@ -77,10 +77,10 @@ private def writeExternal {t : Option Tag} {r : Region} (target path : Command.F
       let path' := { fragment with
         segments := fragment.segments.drop target.segments.length
         requirements := path.requirements }
-      have h : (IR.Nbt.Op.write (t := t) target' path' .head).grade =
+      have h : (IR.Nbt.Op.write (t := t) (.ofFragment target') path' .head).grade =
           externalGrade target (some path) := by
         simp [IR.Nbt.Op.grade, externalGrade, target', path']
-      h ▸ perform (.memory (.nbt (.write (t := t) target' path' .head))
+      h ▸ perform (.memory (.nbt (.write (t := t) (.ofFragment target') path' .head))
         (.cons (reveal value) (values.map revealEncoded)))
 
 end Oria.Nbt

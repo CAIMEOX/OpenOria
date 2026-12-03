@@ -81,6 +81,10 @@ public final class TaskAcceptance {
             } else if (phase[0] == 3) {
                 t.assertTrue(status == 2 && get(t, "#plain", "task.points") == 1,
                     "atomic background entry failed");
+                t.assertTrue(get(t, "#roll", "task.points") >= 1 && get(t, "#roll", "task.points") <= 6,
+                    "default-priced random executes in the scheduled callback");
+                t.assertTrue(get(t, "#bars", "task.points") == t.getLevel().getServer().getCustomBossEvents().getIds().size(),
+                    "default-priced bossbar reads the native registry");
                 invoke(t, ns, "alias");
                 PlayerAcceptance.server(t, "execute store success score #cancel task.points run function " + ns + ":recovery/cancel");
                 t.assertTrue(get(t, "#cancel", "task.points") == 0, "another entry cancelled the active task");
@@ -107,6 +111,8 @@ public final class TaskAcceptance {
             } else if (phase[0] == 6) {
                 t.assertTrue(status == 2 && get(t, "#signals", "task.points") == 13,
                     "two calls from the same parent resume at their own landings");
+                t.assertTrue(get(t, "#paired", "task.points") == 17,
+                    "a local recursive group resumes into its sibling across game ticks");
                 PlayerAcceptance.server(t, "scoreboard players set #input task.points -1");
                 invoke(t, ns, "twice");
                 phase[0] = 7;

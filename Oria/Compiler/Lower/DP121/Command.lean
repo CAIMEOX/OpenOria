@@ -2,6 +2,7 @@ module
 
 public import Oria.Compiler.Lower.DP121.Emit
 public import Oria.Compiler.Lower.DP121.Memory
+public import Oria.Compiler.Lower.DP121.Receipt
 
 namespace Oria.Lower.DP121.Command
 
@@ -60,7 +61,7 @@ public def emit {sig : Oria.Command.Signature} {k : Nat} (config : Config) (bank
 /-- Plan a compiler-owned command with its native quota bound. Capture, macro entry,
 and argument preparation are separate structured commands with their own costs. -/
 public def fragment {k : Nat} (config : Config) (bank : Layout k) (path : String)
-    (cost : Nat) (value : Oria.Command.Fragment (fun _ => Transfer.Source Place))
+    (cost : Option Nat) (value : Oria.Command.Fragment (fun _ => Transfer.Source Place))
     (capture : Capture := {})
     (completion : Option Int32 := none)
     (temporaries : TemporaryEffect := .unknown) : Except Diagnostic Emitted := do
@@ -109,7 +110,6 @@ public def capture {k : Nat} (bank : Layout k) (targets : Vector (Option Place) 
   let success := channel 0
   let result := channel 1
   let capture : Capture := ⟨success, result⟩
-  let initial := (success.toList ++ result.toList).map fun score => Command.scoreboard (.set score 0)
   let after := (List.finRange 2).filterMap fun i => do
     let .storage target ← targets.get i | none
     let source ← channel i
@@ -117,7 +117,7 @@ public def capture {k : Nat} (bank : Layout k) (targets : Vector (Option Place) 
   match emitted.commands.reverse with
   | [] => throw (.unsupportedMachineLowering .anonymous)
   | command :: before =>
-      pure { emitted with commands := before.reverse ++ initial ++ [capture.wrap command] ++ after }
+      pure { emitted with commands := before.reverse ++ Receipt.capture capture emitted.helpers command ++ after }
 
 /-- A multi-step native helper reads ordinary input homes until it returns. Capture in
 reserved scratch registers, then publish demanded results to their allocated homes. -/

@@ -281,10 +281,11 @@ let rec go (i acc : Val Int32) : Prog .pure Int32 := do
 go n 0
 ```
 
-When all parameters are `Val` carriers and the result is a `Prog`, `let rec` expands to
-`Prog.fix`. Write the complete parameter types, result type, and grade. The function body
-can capture surrounding values and call itself with its local name. Recursive occurrences
-become symbolic first-order calls. This form accepts one recursive declaration per binding.
+When all parameters are `Val` carriers and the result is a `Prog`, a single declaration
+expands to `Prog.fix`. Comma-separated declarations expand to `Prog.letRec`. Write the
+complete parameter types, result type, and grade of each member. All names are in scope
+in every right-hand side and in the continuation. An occurrence emits a first-order
+call with its lexical captures.
 
 Other recursive signatures use Lean's recursion machinery and termination checking.
 A Nat-parameter generator returning `Prog` is therefore a host recursive function.

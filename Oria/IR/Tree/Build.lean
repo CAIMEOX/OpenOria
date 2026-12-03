@@ -26,7 +26,7 @@ public instance : Monad Build :=
 private def fresh {α : Type} (a : α) : Build (Local a) :=
   ⟨fun n => pure (Local.fresh n, n + 1), Nat.le_succ⟩
 
-private def freshArgs : (types : List ObjTy) → Build (Args Local types)
+private def freshArgs {α : Type} : (types : List α) → Build (Args Local types)
   | [] => pure .nil
   | ty :: types => do
       let name ← fresh ty
@@ -62,6 +62,27 @@ public def fix {sig : Signature}
     let params ← freshArgs sig.args
     let body ← body (fun args => Tree.perform (.recur name args)) (params.map Expr.local)
     pure ⟨.fix name params body.rep arguments⟩)
+
+/-- Bind the entire set of recursive names before quoting its definitions or entry. -/
+public def group {gs : List Signature} {g : Grade} {a : ObjTy}
+    (body : Args Local gs → Build Members) (entry : Args Local gs → Build (Tree g a)) : Build (Tree g a) :=
+  private_decl% (do
+    let keys ← freshArgs gs
+    let defs ← body keys
+    let tail ← entry keys
+    pure ⟨.group defs.rep tail.rep⟩)
+
+/-- Finish the list of local function definitions. -/
+public def noMembers : Build Members := private_decl% pure ⟨.nil⟩
+
+/-- Quote one member with fresh typed parameters, followed by its siblings. -/
+public def member {sig : Signature} (key : Local sig)
+    (body : Args Expr sig.args → Build (Tree sig.grade sig.result)) (rest : Build Members) : Build Members :=
+  private_decl% (do
+    let ps ← freshArgs sig.args
+    let p ← body (ps.map Expr.local)
+    let ds ← rest
+    pure ⟨.cons key ps p.rep ds.rep⟩)
 
 /-- Bind a unary constructor's payload in its matching alternative. -/
 public def caseUnary

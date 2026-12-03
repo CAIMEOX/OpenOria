@@ -56,7 +56,7 @@ private def addRoot (decl : Name) (attr : Syntax) (kind : AttributeKind) : CoreM
     match ObjectRegistry.checkPersistent (← getEnv)
         (#[initial.signature.result] ++ initial.definition.dependencies.persistentTypes.toArray) with
     | .ok () => pure ()
-    | .error diagnostic => throwErrorAt attr "{repr diagnostic}"
+    | .error diagnostic => throwErrorAt attr "{diagnostic}"
     let allowed := stateGrade.seq .failure
     unless decide (initial.signature.grade.Below allowed) do
       throwErrorAt attr "root initializers allow persistent memory and recoverable failure"

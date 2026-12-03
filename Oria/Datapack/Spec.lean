@@ -2,6 +2,7 @@ module
 
 public import Oria.Datapack.Resource
 public import Oria.Datapack.Version
+public import Lean.Data.Json.FromToJson.Basic
 public import Oria.IR.Common.Reference
 public import Oria.Command.Argument
 public import Oria.Language.Persistent
@@ -55,12 +56,27 @@ public structure Settings where
   registerBudget : Nat := 128
   sliceBudget : Nat := 20000
 
+/-- A JSON resource under a validated registry directory. An absent namespace resolves
+against the effective pack settings, including when a specification is reused. -/
+public structure JsonResource where
+  ns : Option ResourceNamespace
+  category : ResourcePath
+  path : ResourcePath
+  contents : Lean.Json
+
+/-- Relative installation path, shared by diagnostics and artifact assembly. -/
+public def JsonResource.file (r : JsonResource) (defaultNs : ResourceNamespace) : System.FilePath :=
+  (("data" : System.FilePath) / (r.ns.getD defaultNs).render / r.category.render / r.path.render).addExtension "json"
+
 public structure Spec where
   settings : Settings
   registrations : Array Registration := #[]
   persistentRoots : Array (ResourceId × IR.RootRef.Some) := #[]
   globals : Array IR.Nbt.GlobalDecl := #[]
   collectors : Array PublicFunctionPath := #[]
+  resources : Array JsonResource := #[]
+  /-- Scalar tables owned by the effective pack namespace. -/
+  scores : Array IR.Score.Decl := #[]
 
 public abbrev Builder := StateM Spec
 
@@ -96,6 +112,17 @@ public def global {a : Type} [Nbt.Repr a] (value : Nbt.Global a) : Builder Unit 
 public def collector (path : PublicFunctionPath) : Builder Unit :=
   modify fun spec => { spec with collectors := spec.collectors.push path }
 
+/-- Register an owned scoreboard table, including all of its static cells. -/
+public def score {m n} (t : Score.Table m n) : Builder Unit :=
+  modify fun spec => {spec with scores := spec.scores.push t.decl}
+
+/-- Register a native JSON resource using the value's host encoder. Category and path
+may contain multiple validated segments. Supply {lit}`ns := some "minecraft"` to
+select a namespace other than this pack's. -/
+public def json {α : Type u} [Lean.ToJson α] (category path : ResourcePath) (value : α)
+    (ns : Option ResourceNamespace := none) : Builder Unit :=
+  modify fun spec => {spec with resources := spec.resources.push ⟨ns, category, path, Lean.toJson value⟩}
+
 public def build (settings : Settings) (body : Builder Unit) : Spec :=
   (body.run { settings }).2
 
@@ -108,6 +135,17 @@ public def roots (spec : Spec) : Array IR.DeclRef.Some :=
 public def check (spec : Spec) : Except Diagnostic Unit := do
   if spec.settings.registerBudget < 6 then
     throw (.invalidRegisterBudget spec.settings.registerBudget)
+  let mut tableNames : Std.TreeSet ResourcePath := {}
+  for t in spec.scores do
+    if t.reserved then throw (.reservedScoreTable t.name.render)
+    if tableNames.contains t.name then throw (.duplicateScoreTable t.name.render)
+    tableNames := tableNames.insert t.name
+  let mut resources : Std.HashSet (ResourceNamespace × ResourcePath × ResourcePath) := {}
+  for r in spec.resources do
+    if r.category.segments.head? == some "function" then throw (.reservedJsonCategory r.category.render)
+    let key := (r.ns.getD spec.settings.ns, r.category, r.path)
+    if resources.contains key then throw (.duplicateJsonResource (r.file spec.settings.ns).toString)
+    resources := resources.insert key
   let mut paths : Std.TreeSet PublicFunctionPath := {}
   for r in spec.registrations do
     if let some path := r.publicPath then

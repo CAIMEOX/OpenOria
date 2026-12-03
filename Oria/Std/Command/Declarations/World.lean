@@ -35,6 +35,7 @@ open Oria.Command (ArgCodec)
     eff := Eff.world
   } := {
     key := `minecraft.std.clock
+    cost := none
     template := .positional ["time"] }
 
 /-- Operate on a named world clock. -/
@@ -44,6 +45,7 @@ open Oria.Command (ArgCodec)
     eff := Eff.world
   } := {
     key := `minecraft.std.clockOf
+    cost := none
     template := .positional ["time", "of"] }
 
 /-- Query elapsed game ticks. -/

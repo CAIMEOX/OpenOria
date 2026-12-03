@@ -25,7 +25,7 @@ public inductive Expr : ObjTy → Type where
 
 /-- Typed primitive computations, indexed by their exact logical grade and result. -/
 public inductive Prim : Grade → ObjTy → Type where
-  | division : Expr .i32 → Expr .i32 → Prim .failure .i32
+  | divRem : DivOp → Expr .i32 → Expr .i32 → Prim .failure .i32
   | checkpoint : (forced : Bool) → Prim .suspension .unit
   | construct {a : ObjTy} {fields : List ObjTy} :
       Constructor a fields → Args Expr fields → Prim .pure a
@@ -61,11 +61,16 @@ mutual
         TreeRep (Grade.joins (grade :: grades)) a
     | scoped {g : Grade} : (scope : Execute.Scope Expr) → TreeRep g .i32 →
         TreeRep (scope.grade g) .unit
+    | group {g : Grade} {a : ObjTy} : MembersRep → TreeRep g a → TreeRep g a
     | fix {sig : Signature} : Local sig → Args Local sig.args →
         TreeRep sig.grade sig.result → Args Expr sig.args → TreeRep sig.grade sig.result
     | weaken {g h : Grade} {a : ObjTy} : g.Below h → TreeRep g a → TreeRep h a
     | block {g : Grade} {a : ObjTy} : Local a → TreeRep g a → TreeRep g a
     | leave {a b : ObjTy} : Local a → Expr a → TreeRep .pure b
+
+  private inductive MembersRep : Type where
+    | nil
+    | cons {sig : Signature} : Local sig → Args Local sig.args → TreeRep sig.grade sig.result → MembersRep → MembersRep
 
   private inductive RowRep : List ObjTy → ObjTy → Grade → Type where
     | mk {types : List ObjTy} {bindings : List ObjTy} {g : Grade} {result : ObjTy} :
@@ -83,6 +88,11 @@ end
 public structure Tree (g : Grade) (a : ObjTy) where
   private mk ::
   private rep : TreeRep g a
+
+/-- A lexical collection of typed recursive definitions, quoted with a common scope. -/
+public structure Members where
+  private mk ::
+  private rep : MembersRep
 
 public structure Row (types : List ObjTy) (result : ObjTy) (g : Grade) where
   private mk ::

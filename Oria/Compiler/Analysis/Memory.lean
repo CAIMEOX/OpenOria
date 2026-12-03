@@ -38,6 +38,7 @@ public def separatePaths {Γ : List ObjTy} :
 public inductive Root (Γ : List ObjTy) where
   | arena {s : Oria.Nbt.Schema} : Scope.Var Unit Γ (.nbtRef s) → Root Γ
   | storage : Datapack.ResourcePath → Root Γ
+  | score : IR.Score.Key → Root Γ
 
 /-- A canonical absolute selection. Storage prefixes are part of the path itself. -/
 public structure Location (Γ : List ObjTy) where
@@ -59,7 +60,7 @@ namespace Location
 
 public def rename {Γ Δ : List ObjTy} (ρ : Scope.Renaming Unit Unit Γ Δ)
     (loc : Location Γ) : Location Δ :=
-  ⟨match loc.root with | .arena root => .arena (ρ root) | .storage id => .storage id,
+  ⟨match loc.root with | .arena root => .arena (ρ root) | .storage id => .storage id | .score k => .score k,
     loc.path.map (·.map (fun x => x.rename ρ))⟩
 
 /-- Must-alias requires both the same bound root and the same semantic path. -/
@@ -67,6 +68,7 @@ public def same {Γ : List ObjTy} (a b : Location Γ) : Bool :=
   (match a.root, b.root with
     | .arena a, .arena b => a.index.val == b.index.val
     | .storage a, .storage b => a == b
+    | .score x, .score y => x == y
     | _, _ => false) && decide (a.path = b.path)
 
 /-- Roots may alias inside one arena; distinct storages and owned address spaces are separate. -/
@@ -74,6 +76,7 @@ public def separate {Γ : List ObjTy} (a b : Location Γ) : Bool :=
   match a.root, b.root with
   | .arena _, .arena _ => separatePaths a.path b.path
   | .storage x, .storage y => x != y || separatePaths a.path b.path
+  | .score x, .score y => x != y
   | _, _ => true
 
 end Location

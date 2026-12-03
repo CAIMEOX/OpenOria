@@ -21,9 +21,10 @@ propagates the result into later operations, command holes, and branches:
 C[x\mapsto\llbracket o\rrbracket(\bar c)].
 \]
 
-Total scalar operations use wrapping Int32 arithmetic. Fallible division uses
-`I32.divide`, which follows scoreboard floor division and returns `none` for zero divisors.
-A constant division selects its existing normal or failure continuation. Commands, calls,
+Total scalar operations use wrapping Int32 arithmetic and signed minimum/maximum.
+`I32.divide` and `I32.modulo` implement native floor quotient and remainder. Both
+return `none` for a zero divisor. A constant operation selects the normal or failure
+continuation; `min x x` and `max x x` reuse their operand, and `x % 1` returns zero. Commands, calls,
 and memory operations are not evaluated by this transformation.
 
 A folded command operand reaches DP121 as an immediate. The command encoder already
@@ -235,7 +236,7 @@ scoreboard `add`/`remove` for representable constant amounts. The DP121 construc
 nonnegativity proofs. `Int32.minValue`, whose positive magnitude exceeds Minecraft's
 signed argument range, uses the general register operation. Operands are read before an
 aliased result is published; allocation and spill conventions remain unchanged.
-Commutative addition and multiplication place an operand already in the output register
+Commutative addition, multiplication, minimum and maximum place an operand already in the output register
 on the left, avoiding a temporary save and reload.
 
 [Transfer forwarding](../Oria/Compiler/Lower/DP121/Transfers.lean) replaces an immediate

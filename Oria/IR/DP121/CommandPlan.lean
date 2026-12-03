@@ -128,6 +128,21 @@ public inductive Piece : Mode → Type where
 
 namespace Piece
 
+/-- Recognize DP121 executor families that deliver exactly one native receipt per
+command source. The fixed Brigadier terminals precede all argument construction. -/
+@[expose] public def singleReceipt {m : Mode} (ps : Array (Piece m)) : Bool :=
+  let fixed : Piece m → Option String
+    | .token t => some t.text
+    | .space => some " "
+    | _ => none
+  let atWord := fun (i : Nat) => ps[i]?.bind fixed
+  atWord 1 == some " " && atWord 3 == some " " &&
+    match atWord 0, atWord 2 with
+    | some "data", some v => ["get", "modify", "remove", "merge"].contains v
+    | some "scoreboard", some "players" => atWord 5 == some " " &&
+      (atWord 4).any (["get", "operation", "set", "add", "remove"].contains ·)
+    | _, _ => false
+
 @[expose] public def parameterCount {mode : Mode} : Piece mode → Nat
   | .token _ | .space | .i32 _ | .literal _ => 0
   | .parameter _ => 1
@@ -232,8 +247,8 @@ private def staticPiece {mode : Mode} : Segment (fun _ => Empty) → Piece mode
     (before.segments.map staticPiece).toArray ++ value.pieces ++
       (after.segments.map staticPiece).toArray }
 
-@[expose] public def withCost {mode : Mode} (value : FragmentInvocation mode) (cost : Nat) :
-    FragmentInvocation mode := private_decl% { value with cost := some cost }
+@[expose] public def withCost {mode : Mode} (value : FragmentInvocation mode) (cost : Option Nat) :
+    FragmentInvocation mode := private_decl% { value with cost }
 
 /-- Record the temporary-state contract at the native operation's lowering site. -/
 @[expose] public def withTemporaries {mode : Mode} (value : FragmentInvocation mode)
@@ -243,7 +258,7 @@ private def staticPiece {mode : Mode} : Segment (fun _ => Empty) → Piece mode
 @[expose] public def parameterCount {mode : Mode} (invocation : FragmentInvocation mode) : Nat :=
   private_decl% pieceParameterCount invocation.pieces.toList
 
-@[simp] public theorem parameterCount_withCost {mode : Mode} (value : FragmentInvocation mode) (cost : Nat) :
+@[simp] public theorem parameterCount_withCost {mode : Mode} (value : FragmentInvocation mode) (cost : Option Nat) :
     (value.withCost cost).parameterCount = value.parameterCount := private_decl% rfl
 
 @[simp] public theorem parameterCount_withTemporaries {mode : Mode} (value : FragmentInvocation mode)

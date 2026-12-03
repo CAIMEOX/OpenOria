@@ -48,12 +48,15 @@ private def checkPaths (files : Array File) : Except Diagnostic Unit := do
     if paths.contains file.path then throw (.artifactPathConflict file.path.toString)
     paths := paths.insert file.path
   for file in files do
-    for parent in (file.path.components.scanl (· / ·) ("" : System.FilePath)).dropLast do
+    let mut ancestor := file.path.parent
+    while let some parent := ancestor do
       if paths.contains parent then throw (.artifactPathConflict parent.toString)
+      ancestor := parent.parent
 
 /-- Assemble DP121 files after structured calls have been checked. -/
-public def ofProgram (settings : Settings) (program : Target.DP121.Program)
+public def ofProgram (spec : Spec) (program : Target.DP121.Program)
     (_closed : program.Closed) : Except Diagnostic Artifact := do
+  let settings := spec.settings
   let files := program.functions.map fun ⟨_, definition⟩ =>
     functionFile definition.ref.id (definition.body.pretty 120)
   let load := FunctionId.ofParts settings.ns "__oria/load"
@@ -64,6 +67,7 @@ public def ofProgram (settings : Settings) (program : Target.DP121.Program)
   unless plain load do throw (.unresolvedTargetFunction load.render)
   let files := files ++ #[metadata settings, tag "load" load]
   let files := if plain tick then files.push (tag "tick" tick) else files
+  let files := files ++ spec.resources.map fun r => ⟨r.file settings.ns, r.contents.pretty 120 ++ "\n"⟩
   checkPaths files
   pure ⟨files.qsort fun a b => a.path.toString < b.path.toString⟩
 

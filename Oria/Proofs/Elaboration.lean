@@ -202,11 +202,16 @@ example (n : Val Int32) : Prog .pure Int32 := do
     go (i - 1)
   go n
 
-/-- error: an Oria runtime `let rec` binds one function -/
-#guard_msgs(error, substring := true) in
 example (n : Val Int32) : Prog .pure Int32 := do
-  let rec a (i : Val Int32) : Prog .pure Int32 := Prog.pure i,
+  let rec a (i : Val Int32) : Prog .pure Int32 := b i,
     b (i : Val Int32) : Prog .pure Int32 := Prog.pure i
   a n
+
+mcfunction_signature deferredWord : Prog .pure Int32 .persistent
+
+/-- error: definition of `Oria.Proofs.Elaboration.deferredWord` must have the declared Lean type -/
+#guard_msgs(error, substring := true) in
+@[mcfunction]
+public def deferredWord : Prog .pure Int32 .any := Prog.pure (I32.lit 1)
 
 end Oria.Proofs.Elaboration

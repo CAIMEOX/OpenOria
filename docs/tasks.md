@@ -83,15 +83,21 @@ including those in macro bodies. A plain return changes the Minecraft frame; `re
 charges its continuation. Sequential costs add and a returning conditional takes the more
 expensive path. This is a worst-case quota for a region; a particular input can exit early.
 
-Native declarations carry an optional `Command.Ref.cost`, copied to their catalog declaration.
-This is the library's semantic upper bound on the native command, excluding compiler-generated
-wrappers. Standard bounds cover scoreboard get/set/operation and add/remove, and native
-Data get, scaled get, merge, remove, and modify operations.
-Compiler-owned `data get` and `data modify` fragments carry a one-unit native bound.
-Their capture wrappers, macro calls and argument preparation are accounted for separately.
-External commands default to unknown.
-The cost contract assumes these declared bounds hold for the pinned server semantics.
-Bounds concern the command quota, not wall-clock tick time.
+A native declaration costs one unit by default. This counts the command executor on
+Minecraft Java 26.3; selector cardinality, packets and CPU time are separate measures.
+A library author sets `cost := none` for an executor that can call open-world functions
+or whose maximum same-callback quota is unknown. An explicit larger numeric bound is a
+library contract. Captures, macro entry, argument preparation and generated helpers
+are priced separately from the executor.
+
+The [native cost inventory](task-command-costs.md) lists the complete standard catalog.
+For example, tellraw, bossbar queries and random draws can be used in tasks. An
+advancement reward can run a function supplied by another datapack. Storage-only
+`Data.modify` selects a bounded declaration; arbitrary block and entity writes have an
+open target. A cost diagnostic traces source dependencies from a registered public task
+to the priced region, then shows the exact target functions traversed within that region.
+A budget diagnostic prints the exact bootstrap, largest work, and largest parking
+charges together with their target functions. Their sum is the minimum admissible budget.
 
 Let Q be the smaller of `sliceBudget` and the server's
 `minecraft:max_command_sequence_length`, B the bootstrap bound, and R the maximum parking bound.

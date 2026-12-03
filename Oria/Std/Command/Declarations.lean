@@ -146,6 +146,7 @@ open Oria.Command (ArgCodec Objective ScoreOp Word)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.scoreboardWrite ||| Eff.random
   } := {
     key := `minecraft.kill
+    cost := none
     template := .positional ["kill"] }
 
 /-- Summon with native initialization at the source position. -/
@@ -155,6 +156,7 @@ open Oria.Command (ArgCodec Objective ScoreOp Word)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.scoreboardWrite ||| Eff.random
   } := {
     key := `minecraft.summon
+    cost := none
     template := .positional ["summon"] }
 
 /-- Summon with native initialization at an explicit position. -/
@@ -164,6 +166,7 @@ open Oria.Command (ArgCodec Objective ScoreOp Word)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.scoreboardWrite ||| Eff.random
   } := {
     key := `minecraft.summon.position
+    cost := none
     template := .positional ["summon"] }
 
 /-- Summon using supplied entity NBT, including an explicitly empty compound. -/
@@ -173,6 +176,7 @@ open Oria.Command (ArgCodec Objective ScoreOp Word)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.scoreboardWrite ||| Eff.random
   } := {
     key := `minecraft.summon.nbt
+    cost := none
     template := .positional ["summon"] }
 
 /-- Give an effect with native default duration, amplifier, and visibility. -/
@@ -182,6 +186,7 @@ open Oria.Command (ArgCodec Objective ScoreOp Word)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.scoreboardWrite ||| Eff.random
   } := {
     key := `minecraft.effect.give
+    cost := none
     template := .positional ["effect", "give"] }
 
 /-- Give an effect with explicit duration, amplifier, and visibility. -/
@@ -192,6 +197,7 @@ open Oria.Command (ArgCodec Objective ScoreOp Word)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.scoreboardWrite ||| Eff.random
   } := {
     key := `minecraft.effect.give.duration
+    cost := none
     template := .positional ["effect", "give"] }
 
 /-- Clear every active effect from the selected living entities. -/
@@ -201,6 +207,7 @@ open Oria.Command (ArgCodec Objective ScoreOp Word)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.scoreboardWrite ||| Eff.random
   } := {
     key := `minecraft.effect.clear
+    cost := none
     template := .positional ["effect", "clear"] }
 
 /-- Clear one registered effect from the selected living entities. -/
@@ -210,6 +217,7 @@ open Oria.Command (ArgCodec Objective ScoreOp Word)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.scoreboardWrite ||| Eff.random
   } := {
     key := `minecraft.effect.clear.single
+    cost := none
     template := .positional ["effect", "clear"] }
 
 /-- Entity targets and a three-dimensional destination. -/
@@ -222,6 +230,7 @@ open Oria.Command (ArgCodec Objective ScoreOp Word)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.random
   } := {
     key := `minecraft.teleport.entity_position
+    cost := none
     template := { parts := [
       .token "teleport", .space, .slot ⟨0, by simp⟩,
       .space, .slot ⟨1, by simp⟩
@@ -235,6 +244,7 @@ open Oria.Command (ArgCodec Objective ScoreOp Word)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.random
   } := {
     key := `minecraft.teleport.oriented
+    cost := none
     template := .positional ["teleport"] }
 
 /-- Teleport targets to one destination entity, including its dimension and rotation. -/
@@ -244,6 +254,7 @@ open Oria.Command (ArgCodec Objective ScoreOp Word)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.random
   } := {
     key := `minecraft.teleport.entity
+    cost := none
     template := .positional ["teleport"] }
 
 /-- Template for reading one score. -/
@@ -256,7 +267,6 @@ open Oria.Command (ArgCodec Objective ScoreOp Word)
     eff := Eff.scoreboardRead
   } := {
     key := `minecraft.scoreboard.players.get
-    cost := some 1
     template := { parts := [
       .token "scoreboard", .space, .token "players", .space,
       .token "get", .space, .slot ⟨0, by simp⟩,
@@ -275,7 +285,6 @@ open Oria.Command (ArgCodec Objective ScoreOp Word)
     eff := Eff.scoreboardWrite
   } := {
     key := `minecraft.scoreboard.players.set
-    cost := some 1
     template := { parts := [
       .token "scoreboard", .space, .token "players", .space,
       .token "set", .space, .slot ⟨0, by simp⟩,
@@ -294,7 +303,6 @@ open Oria.Command (ArgCodec Objective ScoreOp Word)
     eff := Eff.scoreboardRead ||| Eff.scoreboardWrite
   } := {
     key := `minecraft.scoreboard.players.operation
-    cost := some 1
     template := { parts := [
       .token "scoreboard", .space, .token "players", .space,
       .token "operation", .space, .slot ⟨0, by simp⟩,
@@ -429,7 +437,6 @@ open Oria.Command (ArgCodec Objective ScoreOp Word)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.random
   } := {
     key := `minecraft.data.get
-    cost := some 1
     template := .positional ["data", "get"] }
 
 /-- Template for measuring one NBT value selected by a path. -/
@@ -439,7 +446,6 @@ open Oria.Command (ArgCodec Objective ScoreOp Word)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.random
   } := {
     key := `minecraft.data.get.path
-    cost := some 1
     template := .positional ["data", "get"] }
 
 /-- Template for scaling a selected numeric value and returning an integer. -/
@@ -449,7 +455,6 @@ open Oria.Command (ArgCodec Objective ScoreOp Word)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.random
   } := {
     key := `minecraft.data.get.scaled
-    cost := some 1
     template := .positional ["data", "get"] }
 
 /-- Template for merging NBT compounds. -/
@@ -459,8 +464,17 @@ open Oria.Command (ArgCodec Objective ScoreOp Word)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.random
   } := {
     key := `minecraft.data.merge
-    cost := some 1
+    cost := none
     template := .positional ["data", "merge"] }
+
+/-- Native merge on a named command-storage compound. -/
+@[expose] public def dataMergeStorage : Oria.Command.Ref {
+    schema := [ArgCodec.key (A := ResourceId), ArgCodec.key (A := Nbt.Any)]
+    req := Req.none
+    eff := Eff.world ||| Eff.scoreboardRead ||| Eff.random
+  } := {
+    key := `minecraft.data.merge.storage
+    template := .positional ["data", "merge", "storage"] }
 
 /-- Template for removing NBT values selected by a path. -/
 @[expose] public def dataRemove : Oria.Command.Ref {
@@ -469,8 +483,17 @@ open Oria.Command (ArgCodec Objective ScoreOp Word)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.random
   } := {
     key := `minecraft.data.remove
-    cost := some 1
+    cost := none
     template := .positional ["data", "remove"] }
+
+/-- Native remove on a named command-storage compound. -/
+@[expose] public def dataRemoveStorage : Oria.Command.Ref {
+    schema := [ArgCodec.key (A := ResourceId), ArgCodec.key (A := Nbt.Path Scalar (Nbt.Value .compound))]
+    req := Req.none
+    eff := Eff.world ||| Eff.scoreboardRead ||| Eff.random
+  } := {
+    key := `minecraft.data.remove.storage
+    template := .positional ["data", "remove", "storage"] }
 
 /-- NBT modification template combining a target, path, operation, and source. -/
 @[expose] public def dataModify : Oria.Command.Ref {
@@ -480,8 +503,18 @@ open Oria.Command (ArgCodec Objective ScoreOp Word)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.random
   } := {
     key := `minecraft.data.modify
-    cost := some 1
+    cost := none
     template := .positional ["data", "modify"] }
+
+/-- Native modify on a named command-storage compound. -/
+@[expose] public def dataModifyStorage : Oria.Command.Ref {
+    schema := [ArgCodec.key (A := ResourceId), ArgCodec.key (A := Nbt.Path Scalar (Nbt.Value .compound)),
+      ArgCodec.key (A := DataOp), ArgCodec.key (A := DataSource)]
+    req := Req.none
+    eff := Eff.world ||| Eff.scoreboardRead ||| Eff.random
+  } := {
+    key := `minecraft.data.modify.storage
+    template := .positional ["data", "modify", "storage"] }
 
 /-- Template for evaluating a number provider in a loot context. -/
 @[expose] public def compute : Oria.Command.Ref {
@@ -539,6 +572,7 @@ open Oria.Command (ArgCodec Objective ScoreOp Word)
     randomReset.declaration, randomResetSeed.declaration, tellraw.declaration,
     dataGet.declaration, dataGetPath.declaration, dataGetScaled.declaration,
     dataMerge.declaration, dataRemove.declaration, dataModify.declaration,
+    dataMergeStorage.declaration, dataRemoveStorage.declaration, dataModifyStorage.declaration,
     compute.declaration, computeScaled.declaration, dialogShow.declaration, dialogClear.declaration]
 
 end Oria.Std.Command.Declarations

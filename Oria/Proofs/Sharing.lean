@@ -55,9 +55,9 @@ private def nativeContracts : Option Nat := do
     let mk (atPath : ResourcePath) (x : FragmentInvocation .plain) : (k : FunctionKind) × FunctionDef k :=
       ⟨.plain, ⟨ref atPath, .plain #[.returnRun (.native x)]⟩⟩
     (Optimize.Sharing.run #[
-      mk "__oria/unknown" op, mk "__oria/one" (op.withCost 1),
-      mk "__oria/two" (op.withCost 2), mk "__oria/one-copy" (op.withCost 1),
-      mk "__oria/preserves" ((op.withCost 1).withTemporaries .preserves)]).size)
+      mk "__oria/unknown" op, mk "__oria/one" (op.withCost (some 1)),
+      mk "__oria/two" (op.withCost (some 2)), mk "__oria/one-copy" (op.withCost (some 1)),
+      mk "__oria/preserves" ((op.withCost (some 1)).withTemporaries .preserves)]).size)
     (fun _ _ _ _ _ => 0)
 
 /-- Identical bytes share only under the same native quota and temporary-state contracts. -/

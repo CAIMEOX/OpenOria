@@ -31,7 +31,7 @@ theorem fold_negation (x : Int32) :
     (Optimize.Cont.run (negated x)).computation = .ret (.i32 (-x)) := rfl
 
 private def divided (x y : Int32) : Def ⟨[], .i32, .failure⟩ :=
-  Def.build fun _ => .invoke (.division (.i32 x) (.i32 y)) (.ret (.local .head)) .fail
+  Def.build fun _ => .invoke (.divRem .quotient (.i32 x) (.i32 y)) (.ret (.local .head)) .fail
 
 theorem fold_division (x y : Int32) :
     (Optimize.Cont.run (divided x y)).computation =
@@ -63,6 +63,6 @@ private def wrapped (x : Int32) : Def ⟨[], .i32, .pure⟩ :=
 
 /- Constructor elimination exposes an unused object binding to physical demand pruning. -/
 #guard (Optimize.Cont.run (wrapped 7)).pretty 100 =
-  "fn () -> I32 !{req=0, eff=0} {\n  let %0 : Option[I32] <- construct Option.some 7\n  return 7\n}"
+  "fn () -> I32 pure {\n  let %0 : Option[I32] <- construct Option.some 7\n  return 7\n}"
 
 end Oria.Proofs.ContOptimize

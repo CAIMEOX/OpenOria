@@ -34,6 +34,7 @@ cp -R integration/datapack/driver "$run/packs/driver"
 .lake/build/bin/optimization-artifact-test "$run/packs/optimization"
 .lake/build/bin/optimization-artifact-test "$run/packs/optimization-zero" zero
 .lake/build/bin/register-artifact-test "$run/packs/registers"
+.lake/build/bin/register-artifact-test "$run/packs/registers-wide" wide
 .lake/build/bin/register-artifact-test "$run/packs/registers-zero" zero
 .lake/build/bin/calls-artifact-test "$run/packs/calls"
 .lake/build/bin/calls-artifact-test "$run/packs/calls-low" two

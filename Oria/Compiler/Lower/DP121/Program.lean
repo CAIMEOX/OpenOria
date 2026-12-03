@@ -14,8 +14,10 @@ import Oria.Compiler.Optimize.Sharing
 import Oria.Compiler.Optimize.Linearize
 import Oria.Compiler.Optimize.MacroArguments
 import Oria.Compiler.Lower.DP121.Task
+public import Oria.Compiler.Lower.DP121.Profile
 import Oria.Compiler.Lower.DP121.Phase
 import Oria.Compiler.Lower.DP121.Globals
+import Oria.Compiler.Lower.DP121.ConstantPool
 
 namespace Oria.Lower.DP121
 
@@ -46,7 +48,7 @@ private def emitExit {n : Nat} (ctx : Calling.Context program k)
     Machine.Terminator (program.definitionAt i).layout
       ((Machine.signatures program.table source).get i).result n → Except Diagnostic Emitted
   | .ret values => do
-      let destinations := (ctx.plan.functions.get i).returns.map (Option.map (Calling.resultPlace ctx))
+      let destinations := (ctx.plan.functions.get i).returns.map (Option.map (Calling.resultPlace ctx .current))
       let moves ← copies ctx i b .current destinations values
       pure ⟨(← Stack.parallel ctx.bank moves) ++ [.returnValue 0], []⟩
   | .jump edge => emitEdge ctx i b edge
@@ -80,6 +82,22 @@ where
         let ref ← ctx.config.function s!"__oria/m{i.val}/b{b.val}/e{index}"
         pure (ref, [⟨.plain, ⟨ref, .plain emitted.commands.toArray⟩⟩])
 
+private def emitCall {n : Nat} {sig : Machine.Signature} (ctx : Calling.Context program k)
+    (i : Fin (Machine.signatures program.table source).length) (b : Fin (program.definitionAt i).layout.length)
+    (index : Nat) (callee : Scope.Var Unit (Machine.signatures program.table source) sig)
+    (args : Vector (Machine.Atom n) sig.args)
+    (results : Stack.Frame → Vector (Option Place) sig.result → Except Diagnostic (List (Transfer.Move Place))) :
+    Except Diagnostic Emitted := do
+  let defn := program.definitionAt callee.index
+  let destinations ← parameters ctx callee.index defn.entry.index
+  let destinations := callee.typeCorrect ▸ (defn.entry.typeCorrect ▸ destinations)
+  let result := (ctx.plan.functions.get callee.index).returns.map (Option.map (Calling.resultPlace ctx .current))
+  let block := (ctx.plan.functions.get i).blocks.get b
+  let some saved := block.saved[index]? | throw (failureAt ctx i)
+  let commands ← Calling.invoke ctx callee.index saved
+    (fun frame => copies ctx i b frame destinations args) (fun frame => results frame (callee.typeCorrect ▸ result))
+  return ⟨commands, []⟩
+
 private def emitOp {n m : Nat} (ctx : Calling.Context program k) (catalog : Oria.Command.Catalog)
     (i : Fin (Machine.signatures program.table source).length) (b : Fin (program.definitionAt i).layout.length)
     (index : Nat) (op : Machine.Op (Machine.signatures program.table source) n m) :
@@ -88,8 +106,8 @@ private def emitOp {n m : Nat} (ctx : Calling.Context program k) (catalog : Oria
       let read := operand ctx i b .current
       let path := s!"__oria/m{i.val}/b{b.val}/i{index}"
       let emitted ← match op with
-        | .division l r =>
-            pure ⟨Arithmetic.division ctx.bank out (← read l) (← read r), []⟩
+        | .divRem op l r =>
+            pure ⟨Arithmetic.divRem op ctx.bank out (← read l) (← read r), []⟩
         | .checkpoint _ => throw (.invalidTask "suspension requires a Datapack.task entry")
         | .nbt operation args =>
             args.traverseK (fun value k => read value >>= k) fun values =>
@@ -100,26 +118,15 @@ private def emitOp {n m : Nat} (ctx : Calling.Context program k) (catalog : Oria
         | .binary op l r => match out[0] with
             | none => pure ⟨[], []⟩
             | some target => pure ⟨Arithmetic.binary ctx.bank op target (← read l) (← read r), []⟩
-        | .call (sig := sig) callee args => do
-            let defn := program.definitionAt callee.index
-            let destinations ← parameters ctx callee.index defn.entry.index
-            let destinations := callee.typeCorrect ▸ (defn.entry.typeCorrect ▸ destinations)
-            let result := (ctx.plan.functions.get callee.index).returns.map
-              (Option.map (Calling.resultPlace ctx))
-            let result := callee.typeCorrect ▸ result
-            let block := (ctx.plan.functions.get i).blocks.get b
-            let some saved := block.saved[index]? | throw (failureAt ctx i)
-            let commands ← Calling.invoke ctx callee.index saved
-              (fun frame => copies ctx i b frame destinations args)
-              (fun frame => do
-                let destinations ← targets ctx i b n sig.result frame
-                (destinations.zip result).toList.filterMapM fun (target, source) => do
-                  match target with
-                  | none => pure none
-                  | some target =>
-                      let some source := source | throw (failureAt ctx i)
-                      pure (some ⟨target, .loc source⟩))
-            pure ⟨commands, []⟩
+        | .call (sig := sig) callee args =>
+            emitCall ctx i b index callee args fun frame result => do
+              let destinations ← targets ctx i b n sig.result frame
+              (destinations.zip result).toList.filterMapM fun (target, source) => do
+                match target with
+                | none => pure none
+                | some target =>
+                    let some source := source | throw (failureAt ctx i)
+                    pure (some ⟨target, .loc source⟩)
         | .command request => do
             let request ← request.traverseK (fun value next => read value >>= next) pure
             let emitted ← Command.emit ctx.config ctx.bank catalog (path ++ "/macro") request
@@ -172,6 +179,10 @@ private def emitOp {n m : Nat} (ctx : Calling.Context program k) (catalog : Oria
               (out[0].toList.map fun target => Stack.move ⟨target, .loc (.score result)⟩) ++
               (["memo", "promotion", "promote_frame", "memo_entry"].map fun key =>
                 Command.data (.remove (temporary key))), []⟩
+        | .scoreGet key =>
+            pure ⟨out[0].toList.map (fun dst => Stack.move ⟨dst, .loc (.score (ctx.config.cell key))⟩), []⟩
+        | .scoreSet key v => do
+            pure ⟨[Stack.move ⟨.score (ctx.config.cell key), ← read v⟩], []⟩
         | .rootGet root => do
             let location ← rootPath ctx.config root.name
             pure ⟨out.toList.zipIdx.filterMap (fun (target, offset) => target.map fun target =>
@@ -235,6 +246,21 @@ private def emitBody {n : Nat} (ctx : Calling.Context program k) (catalog : Oria
     Machine.Body (Machine.signatures program.table source) (program.definitionAt i).layout
       ((Machine.signatures program.table source).get i).result n → Except Diagnostic Emitted
   | .done exit => emitExit ctx i b exit
+  | .step (.call (sig := sig) callee args) (.done (.ret values)) => do
+      let call ← emitCall ctx i b index callee args fun frame result => do
+        let dest := (ctx.plan.functions.get i).returns
+        (List.finRange ((Machine.signatures program.table source).get i).result).filterMapM fun j => do
+          let some home := dest.get j | return none
+          let src : Transfer.Source Place ← match values.get j with
+            | .lit x => pure (.imm x)
+            | .var v =>
+              if h : v.val < sig.result then do
+                let some place := result.get ⟨v.val, h⟩ | throw (failureAt ctx i)
+                pure (.loc place)
+              else
+                operand ctx i b frame (.var (⟨v.val - sig.result, by have := v.isLt; omega⟩ : Fin n))
+          return some ⟨Calling.resultPlace ctx frame home, src⟩
+      return {call with commands := call.commands ++ [.returnValue 0]}
   | .step op next => do
       let emitted ← emitOp ctx catalog i b index op
       let rest ← emitBody ctx catalog i b (index + 1) next
@@ -269,7 +295,7 @@ private def invokeEntry (ctx : Calling.Context program k) (memory : Bool)
     if !canFail || !propagate then return []
     let some (some result) := (ctx.plan.functions.get target).returns.toArray[0]?
       | throw (.unsupportedMachineLowering .anonymous)
-    pure [⟨.score status, .loc (Calling.resultPlace ctx result)⟩]
+    pure [⟨.score status, .loc (Calling.resultPlace ctx .current result)⟩]
   let failed := if canFail && propagate then
       [Command.when .negative (.matches status (.exact 1)) .returnFail] else []
   let run := [Phase.set ctx.config.objective .entry] ++ begin ++ commands ++ finish ++
@@ -295,21 +321,24 @@ private def entryFunctions (ctx : Calling.Context program k)
     (registrations : Array Registration)
     (tasks : Std.HashMap Nat (FunctionRef .plain) := {})
     (taskLoad : List (Command .plain) := [])
-    (globalLoad : List (Command .plain) := []) : Except Diagnostic (List PackedFunction) := do
+    (globalLoad : List (Command .plain) := []) : Except Diagnostic (List PackedFunction × Std.HashMap String Lean.Name) := do
   let config := ctx.config
   let mut exports : Array PackedFunction := #[]
+  let mut labels : Std.HashMap String Lean.Name := {}
   let mut loads := []
   let mut ticks := []
   let managed := program.persistent.nodeCount != 0 || !config.collectors.isEmpty ||
     !source.collected.candidate.persistentRoots.isEmpty
-  let memory := managed || !config.globals.isEmpty
+  let memory := managed || !config.globals.isEmpty || !config.scores.isEmpty
   for r in registrations do
     let target ← rootTarget ctx r.reference
+    let .named name := r.reference.ref.key
     if let .task path _ _ := r then
       let some start := tasks.get? target.val | throw (.invalidTask "missing task launcher")
       let ref : FunctionRef .plain := .ofId (.ofParts config.resourceNamespace path.val)
       let ready : List (Command .plain) := if memory then [Command.when .negative
         (.matches (⟨.ofToken "#ready", config.objective⟩ : Score) (.exact 1)) .returnFail] else []
+      labels := labels.insert ref.id.render name
       exports := exports.push ⟨.plain, ⟨ref, .plain (ready ++ [Command.returnRun (.function start)]).toArray⟩⟩
       let cancelPath ← (PublicFunctionPath.parse (path.render ++ "/cancel")).mapError
         (fun | .invalidResourceId text => .invalidResourceId text)
@@ -320,6 +349,7 @@ private def entryFunctions (ctx : Calling.Context program k)
         (fun | .invalidResourceId text => .invalidResourceId text)
       let ns ← (ResourceNamespace.parse (config.resourceNamespace.render ++ ".task")).mapError
         (fun | .invalidResourceId text => .invalidResourceId text)
+      labels := labels.insert cancel.id.render name
       exports := exports.push ⟨.plain, ⟨cancel, .plain #[
         Phase.guard config.objective,
         .when .negative (.matches active (.atLeast 1)) .returnFail,
@@ -331,9 +361,11 @@ private def entryFunctions (ctx : Calling.Context program k)
     match r with
     | .entry path _ =>
         let ref : FunctionRef .plain := .ofId (.ofParts config.resourceNamespace path.val)
+        labels := labels.insert ref.id.render name
         exports := exports.push ⟨.plain, ⟨ref, .plain (commands ++ [Command.returnValue 0]).toArray⟩⟩
     | .hook kind _ _ =>
         let ref ← config.function s!"__oria/hook/{exports.size}"
+        labels := labels.insert ref.id.render name
         exports := exports.push ⟨.plain, ⟨ref, .plain commands.toArray⟩⟩
         match kind with
         | .load => loads := loads ++ [Command.function ref]
@@ -350,6 +382,8 @@ private def entryFunctions (ctx : Calling.Context program k)
       Phase.leave config.objective,
       .when .positive (.matches (Persistent.Runtime.score cfg "#panic") (.exact 1)) .returnFail,
       .returnValue 0]
+    let .named name := reference.key
+    labels := labels.insert ref.id.render name
     exports := exports.push ⟨.plain, ⟨ref, .plain commands.toArray⟩⟩
   let setup ← if managed then do
     let cfg ← config.memory
@@ -364,10 +398,10 @@ private def entryFunctions (ctx : Calling.Context program k)
     Phase.set config.objective .initialize,
     .data (.setValue macroPath (.compound .nil))] ++ setup ++ globalLoad ++ taskLoad ++
       [Phase.leave config.objective] ++ loads).toArray)⟩⟩
-  if ticks.isEmpty then pure (load :: exports.toList)
+  if ticks.isEmpty then pure (load :: exports.toList, labels)
   else
     let ref ← config.function "__oria/tick"
-    pure (load :: ⟨.plain, ⟨ref, .plain ticks.toArray⟩⟩ :: exports.toList)
+    pure (load :: ⟨.plain, ⟨ref, .plain ticks.toArray⟩⟩ :: exports.toList, labels)
 
 private def persistentFunctions (ctx : Calling.Context program k) :
     Except Diagnostic (List PackedFunction) := do
@@ -391,7 +425,7 @@ private def persistentFunctions (ctx : Calling.Context program k) :
       let some result := result | throw (.unsupportedMachineLowering root.initial.source)
       let destination := if canFail && offset == 0 then Place.score status else
         .storage { target with path := target.path.at (offset - canFail.toNat) }
-      pure ⟨destination, .loc (Calling.resultPlace ctx result)⟩
+      pure ⟨destination, .loc (Calling.resultPlace ctx .current result)⟩
     let seed := Command.data (.setValue target
       (.list (.ofArray (Array.replicate (table.width root.initial.signature.result) (.int 0)))))
     let finish : List (Command .plain) := if canFail then [
@@ -409,9 +443,42 @@ private def persistentFunctions (ctx : Calling.Context program k) :
   let promote ← Persistent.Promote.generate cfg program.persistent
   pure (wrappers ++ initFunctions ++ runtime ++ promote)
 
+/-- Recover a shortest source dependency prefix from a registered task to the priced
+region. The suffix is the exact path through final target functions. Called on cost errors. -/
+private def taskOrigin (program : Oria.Program.ClosedProgram) (config : Config) (rs : Array Registration)
+    (diag : Diagnostic) : Diagnostic := Id.run do
+  let .unboundedTaskRegion why path := diag | return diag
+  let .physical _ (some goal) :: _ := path | return diag
+  let mut frontier : Array (Lean.Name × List TaskFrame) := #[]
+  for reg in rs do
+    if let .task p ref _ := reg then
+      let .named n := ref.key
+      frontier := frontier.push (n, [.physical (FunctionId.ofParts config.resourceNamespace p.val).render none])
+  let mut seen : Std.HashSet Lean.Name := {}
+  for _ in [:program.members.size+1] do
+    if frontier.isEmpty then break
+    let mut next := #[]
+    for (name, rev) in frontier do
+      if name == goal then return .unboundedTaskRegion why (rev.reverse ++ path)
+      unless seen.contains name do
+        seen := seen.insert name
+        if let some i := program.position? name then
+          for dep in program.members[i].dependencies.functions do
+            let .named child := dep.ref.key
+            unless seen.contains child do next := next.push (child, .source name :: rev)
+    frontier := next
+  return diag
+
+-- A call whose results flow straight into the enclosing return can become a
+-- fallthrough path in its unique predecessor. Intern surviving adapters after layout.
+private def returnAdapter {fs : List Machine.Signature} {bs : List Nat} {r n : Nat} :
+    Machine.Body fs bs r n → Bool
+  | .step (.call ..) (.done (.ret _)) => true
+  | _ => false
+
 /-- Assign words once, then emit register/stack operations using the shared call protocol. -/
-public def lower (config : Config) (program : Machine.Program source) (catalog : Oria.Command.Catalog)
-    (registrations : Array Registration := #[]) : Except Diagnostic Target.DP121.Program := do
+public def lowerProfiled (config : Config) (program : Machine.Program source) (catalog : Oria.Command.Catalog)
+    (registrations : Array Registration := #[]) : Except Diagnostic (Target.DP121.Program × Thunk Report) := do
   if config.registerBudget < 6 then throw (.invalidRegisterBudget config.registerBudget)
   let k := config.registerBudget - 6
   let plan ← RegAlloc.build k program
@@ -429,6 +496,7 @@ public def lower (config : Config) (program : Machine.Program source) (catalog :
   let mut taskStarts : Std.HashMap Nat (FunctionRef .plain) := {}
   let mut taskLoad := []
   let mut taskFunctions := []
+  let mut adapters : Std.HashSet String := {}
   let mut meter : Option Metering := none
   if !roots.isEmpty then
     let ns ← (ResourceNamespace.parse (config.resourceNamespace.render ++ ".task")).mapError
@@ -436,23 +504,31 @@ public def lower (config : Config) (program : Machine.Program source) (catalog :
     let taskConfig := { config with resourceNamespace := ns }
     let taskCtx : Calling.Context program k := { ctx with config := taskConfig, storage := ← taskConfig.runtime }
     let mut sync := []
+    let mut owners : Std.HashMap String Lean.Name := {}
     for i in List.finRange (Machine.signatures program.table source).length do
       if known[i] then continue
       for b in List.finRange (program.definitionAt i).layout.length do
         let emitted ← emitBody taskCtx catalog i b 0 ((program.definitionAt i).blocks.get b)
-        sync := sync ++ [⟨.plain, ⟨← taskConfig.function s!"__oria/m{i.val}/b{b.val}",
+        let target ← taskConfig.function s!"__oria/m{i.val}/b{b.val}"
+        let owner := source.members[Machine.memberPosition program.table source i].source
+        if returnAdapter ((program.definitionAt i).blocks.get b) then adapters := adapters.insert target.id.render
+        owners := owners.insert target.id.render owner
+        for ⟨_, helper⟩ in emitted.helpers do owners := owners.insert helper.ref.id.render owner
+        sync := sync ++ [⟨.plain, ⟨target,
           .plain (Transfers.run emitted.commands).toArray⟩⟩] ++ emitted.helpers
     if program.persistent.nodeCount != 0 || !config.collectors.isEmpty ||
         !source.collected.candidate.persistentRoots.isEmpty then
       let memory ← taskConfig.memory
       sync := sync ++ (← Persistent.Runtime.generate memory) ++ (← Persistent.Promote.generate memory program.persistent)
-    let task ← Task.generate taskCtx known (emitOp taskCtx catalog) sync roots
+    let task ← Task.generate taskCtx known (emitOp taskCtx catalog) sync roots owners
     taskStarts := task.starts
     taskLoad := task.load
     taskFunctions := task.functions
     meter := some task.metering
   let globals ← Globals.generate config
-  let mut functions ← entryFunctions ctx registrations taskStarts taskLoad globals.commands
+  let (entries, entryOwners) ← entryFunctions ctx registrations taskStarts taskLoad globals.commands
+  let mut owners := (meter.map Metering.owners |>.getD {}).insertMany entryOwners.toList
+  let mut functions := entries
   functions := functions ++ globals.helpers
   functions := functions ++ (← persistentFunctions ctx)
   for i in List.finRange (Machine.signatures program.table source).length do
@@ -460,15 +536,28 @@ public def lower (config : Config) (program : Machine.Program source) (catalog :
     for b in List.finRange (program.definitionAt i).layout.length do
       let emitted ← emitBody ctx catalog i b 0 ((program.definitionAt i).blocks.get b)
       let ref ← config.function s!"__oria/m{i.val}/b{b.val}"
+      let owner := source.members[Machine.memberPosition program.table source i].source
+      if returnAdapter ((program.definitionAt i).blocks.get b) then adapters := adapters.insert ref.id.render
+      owners := owners.insert ref.id.render owner
+      for ⟨_, helper⟩ in emitted.helpers do owners := owners.insert helper.ref.id.render owner
       functions := functions ++ [⟨.plain, ⟨ref, .plain (Transfers.run emitted.commands).toArray⟩⟩] ++ emitted.helpers
   let fixed := meter.map Metering.fixed |>.getD {}
-  let shared := Optimize.Sharing.run (functions ++ taskFunctions).toArray fixed
+  let shared := Optimize.Sharing.run (functions ++ taskFunctions).toArray (fixed.union adapters)
   let prepared := Optimize.MacroArguments.run ctx.storage (Optimize.Linearize.run shared fixed) fixed
   let prepared := meter.elim prepared (fun m => Optimize.MacroArguments.run m.storage prepared fixed)
   let optimized := Optimize.Sharing.run prepared fixed
-  let complete ← meter.elim (pure optimized) (·.finish optimized)
+  let (complete, task) ← match meter with
+    | none => pure (optimized, none)
+    | some m => (m.finish optimized).map (fun (out, t) => (out, some t)) |>.mapError (taskOrigin source config registrations)
+  let complete ← ConstantPool.install config.objective (← config.function "__oria/load").id complete
   if unique : (complete.toList.map fun ⟨_, definition⟩ => definition.ref.id.render).Nodup then
-    pure (.of complete unique)
+    let target := Target.DP121.Program.of complete unique
+    pure (target, Thunk.mk fun _ => profile config plan target owners task)
   else throw (.invalidResourceId "generated DP121 function identities")
+
+/-- Emit the checked physical program. Profiling consumes the same allocation and quota plan. -/
+public def lower (config : Config) (program : Machine.Program source) (catalog : Oria.Command.Catalog)
+    (registrations : Array Registration := #[]) : Except Diagnostic Target.DP121.Program :=
+  Prod.fst <$> lowerProfiled config program catalog registrations
 
 end Oria.Lower.DP121

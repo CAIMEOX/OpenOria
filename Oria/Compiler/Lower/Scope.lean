@@ -29,6 +29,13 @@ private def bindRec {sig : Signature} {types : List ObjTy} (env : RecEnv)
       else env key args
     else env key args
 
+private def groupEnv {types : List ObjTy} (owner : Lean.Name) (xs : Args Expr types)
+    (i : Nat) (env : RecEnv) : MembersRep → Nat × RecEnv
+  | .nil => (i, env)
+  | .cons (sig := sig) key _ _ rest =>
+      let r : DeclRef {sig with args := sig.args ++ types} := .named (Lean.Name.num owner i)
+      groupEnv owner xs (i+1) (bindRec env key r xs) rest
+
 mutual
   private def tree {types : List ObjTy} {g : Grade} {a : ObjTy}
       (owner : Lean.Name) (recs : RecEnv) (locals : Args Local types) :
@@ -57,6 +64,12 @@ mutual
         let definition : Tree.Def signature := ⟨locals, ⟨body⟩⟩
         modify fun (index, helpers) => (index, helpers.push ⟨name, signature, definition⟩)
         pure (.perform (.execute scope (.named name) (locals.map Expr.local)))
+    | .group ds entry => do
+        let (i, hs) ← get
+        let (limit, group) := groupEnv owner (locals.map Expr.local) i recs ds
+        set (limit, hs)
+        members owner group locals i ds
+        tree owner group locals entry
     | .fix (sig := sig) key params body args => do
         let (index, helpers) ← get
         let name := Lean.Name.num owner index
@@ -68,6 +81,17 @@ mutual
         let definition : Tree.Def signature := ⟨params.append locals, ⟨body⟩⟩
         modify fun (index, helpers) => (index, helpers.push ⟨name, signature, definition⟩)
         pure (.perform (.call (sig := signature) ref (args.append captures)))
+
+  private def members {types : List ObjTy} (owner : Lean.Name) (env : RecEnv) (xs : Args Local types)
+      (i : Nat) : MembersRep → M Unit
+    | .nil => pure ()
+    | .cons (sig := sig) _ ps body rest => do
+        let params := ps.append xs
+        let body ← tree owner env params body
+        let signature := {sig with args := sig.args ++ types}
+        let d : Tree.Def signature := ⟨params, ⟨body⟩⟩
+        modify fun (next, hs) => (next, hs.push ⟨Lean.Name.num owner i, signature, d⟩)
+        members owner env xs (i+1) rest
 
   private def row {types patterns : List ObjTy} {result : ObjTy} {g : Grade}
       (owner : Lean.Name) (recs : RecEnv) (locals : Args Local types) :

@@ -65,16 +65,24 @@ public structure Model (s : Type := Unit) where
   project : ∀ {owner fields},
     CtorRef owner fields → DataValue owner → StateM s (Option (Args Value fields))
 
+/-- Interpret a constant word from its declaration and delegate stateful operations to the model. -/
+@[expose] public def memoryEval {s : Type} (model : Model s) {g : Grade} {as : List ObjTy} {a : ObjTy} :
+    MemoryOp g as a → Args Value as → StateM s (Result a)
+  | .scoreRead (mode := m) slot, .nil => match m with
+    | .constant => pure (.returned (.i32 slot.value))
+    | .mutable => model.memory (.scoreRead slot) .nil
+  | op, args => model.memory op args
+
 @[expose] public def evalArgs {Γ : List ObjTy} {types : List ObjTy}
     (env : Env Γ) (values : Args (Atom Γ) types) : Args Value types :=
   values.map (atom env)
 
 @[expose] public def evalOp {s : Type} {Γ : List ObjTy} {g : Grade} {a : ObjTy}
     (model : Model s) (env : Env Γ) : Op Γ g a → StateM s (Result a)
-  | .division left right =>
+  | .divRem op left right =>
       let .i32 left := atom env left
       let .i32 right := atom env right
-      pure <| match I32.divide left right with
+      pure <| match op.eval left right with
         | some value => .returned (.i32 value)
         | none => .failed
   | .checkpoint forced => model.checkpoint forced
@@ -85,7 +93,7 @@ public structure Model (s : Type := Unit) where
   | .construct .none .nil => pure (.returned .none)
   | .construct .some (.cons value .nil) => pure (.returned (.some (atom env value)))
   | .call ref args => model.call ref (evalArgs env args)
-  | .memory operation args => model.memory operation (evalArgs env args)
+  | .memory operation args => memoryEval model operation (evalArgs env args)
   | .command request => model.command (request.map (atom env))
   | .execute scope ref args => model.execute (scope.map (atom env)) ref (evalArgs env args)
 

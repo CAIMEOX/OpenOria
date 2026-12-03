@@ -1,10 +1,16 @@
 module
 
 public import Oria
+import Oria.Proofs.Verification
 meta import Lean.Elab.GuardMsgs
 
 open Oria
 open Lean Lean.Elab
+
+run_cmd
+  for field in [`sourceSignature, `signature, `ref, `call, `call.denote, `defined] do
+    if (← Lean.getEnv).contains (`Oria.Proofs.Verification.finishScratch ++ field) then
+      throwError "private forward declaration exported `{field}`"
 
 public axiom unavailable : Prog .pure Int32
 

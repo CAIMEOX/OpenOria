@@ -62,9 +62,13 @@ public def move (copy : Transfer.Move Place) : Command .plain :=
 
 public def parallel {k : Nat} (bank : Layout k) (copies : List (Transfer.Move Place)) :
     Except Diagnostic (List (Command .plain)) := do
-  let some sequence := Transfer.schedule (.score bank.scratch[0]) copies
+  let some sequence := Transfer.schedule (.score bank.scratch[0]) copies (fun a b =>
+      match a, b with | .score _, .score _ => true | _, _ => false)
     | throw Diagnostic.invalidParallelTransfer
-  pure (sequence.code.map move)
+  sequence.code.mapM fun (s : Transfer.Step Place) => match s with
+    | .copy m => pure (move m)
+    | .swap (.score a) (.score b) => pure (.scoreboard (.operation a .swap b))
+    | .swap .. => throw Diagnostic.invalidParallelTransfer
 
 public def begin (storage : ResourceId) : List (Command .plain) :=
   [.data (.setValue (path storage "stack") (nbt% []))]

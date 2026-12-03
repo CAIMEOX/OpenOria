@@ -49,7 +49,7 @@ public def exit {layout : List Nat} {r n : Nat}
     (params : {sig : IR.Machine.Signature} → Scope.Var Unit functions sig → BitVec sig.args)
     (op : Op functions n m) (out : BitVec m) : BitVec n :=
   match op with
-  | .division l r => use l ||| use r
+  | .divRem _ l r => use l ||| use r
   | .checkpoint _ => 0
   | .nbt _ values => values.foldl (fun mask value => mask ||| use value) 0
   | .unary _ value => if out == 0 then 0 else use value
@@ -57,7 +57,8 @@ public def exit {layout : List Nat} {r n : Nat}
   | .allocate _ values => if out == 0 then 0 else uses values (BitVec.allOnes _)
   | .tag value | .project _ value => if out == 0 then 0 else use value
   | .promote _ value | .refGet _ value => use value
-  | .rootGet _ => 0
+  | .scoreGet _ | .rootGet _ => 0
+  | .scoreSet _ v => use v
   | .rootSet _ values | .refNew _ values => uses values (BitVec.allOnes _)
   | .refSet _ pointer values => use pointer ||| uses values (BitVec.allOnes _)
   | .command request =>

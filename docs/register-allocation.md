@@ -15,7 +15,8 @@ A budget \(B\ge6\) reserves four scratch registers and two result registers, lea
 The default is 128; larger budgets are allowed. Minecraft imposes no hardware limit at 128.
 
 Ordinary registers use `#rN`, scratch registers `#s0` through `#s3`, and results
-`#ret0` and `#ret1`. Dedicated heap/runtime state is outside this pool.
+`#ret0` and `#ret1`. Dedicated heap/runtime state is outside this pool. [Literal operands and package-owned
+words](score-storage.md) also have disjoint names and consume no allocation slots.
 
 ## Demand and liveness
 
@@ -63,16 +64,59 @@ Call-graph SCCs determine callee-first preferences. Recursive components use a f
 summary while final clobbers are recomputed from completed placements.
 See [interprocedural allocation](interprocedural-allocation.md).
 
-Within this preference pass, CFG edges favor matching register homes for transported words,
-and arithmetic results favor the left operand's home. Hints are collected once per function
-from the frozen placement. Avoiding caller-save conflicts has priority over these copy costs.
-The interval checker validates every resulting assignment; final clobber and save sets are
-computed from the selected homes. A hint does not assert that a register is free.
+The allocator records word transports while block operands and callee parameter
+telescopes are available. Linear scan uses these facts and call-clobber masks to seed
+a feasible coloring. A [function-wide coalescer](../Oria/Compiler/RegAlloc/Coalesce.lean)
+then processes weighted preferences against the *current* coloring:
+
+| Move | Weight |
+|---|---:|
+| Edge back to the function entry or to the same block | 24 |
+| Self-call argument to its entry parameter | 16 |
+| Other edge within a cyclic CFG component | 12 |
+| Ordinary CFG edge or handoff to a callee's entry register | 4 |
+| Two-address operation | 2 |
+
+For addition, multiplication, minimum and maximum, either source earns the single
+two-address saving. Subtraction and quotient/remainder favor their left operand.
+Each accepted change strictly decreases (static saves, weighted remaining moves)
+in lexicographic order. A free color can be assigned directly; when overlapping
+intervals use that color, the allocator can exchange the two colors throughout
+the block. A sweep sees all earlier accepted changes, including changes on a backedge.
+Three sweeps bound compile time. Spilled words and the number of local slots stay
+fixed during coalescing; the all-stack configuration skips coloring. Each changed
+block must independently pass the same interval certificate as linear scan.
+Final call saves and transitive clobbers are then recomputed from the completed plan.
 
 [Check](../Oria/Compiler/RegAlloc/Check.lean) verifies that every live interval has a home
 and overlapping intervals do not share one. Its soundness theorem produces the placement
 proposition. Fin indices bound registers and slots.
 This certificate assumes the supplied intervals are sound.
+
+## Reading a profile against a server measurement
+
+With Minecraft Java 26.3/DP121, the following measurements compare the same source
+programs before and after global coloring and return forwarding. Static counts are
+for the playable pack. The RSA workload uses the 256-bit teaching implementation,
+seed 1, and a 48,000-command slice cap. LinkTiles replays the same 10×10 board;
+its foreground tick loop is not a cooperative task.
+
+| Pack / registers | Static commands | Measured native quota | Slices or game ticks |
+|---|---:|---:|---:|
+| RSA / 128 | 24,822 → 24,681 | keygen 22,621,890 → 22,405,282 | 546 → 542 slices |
+| RSA / 6 | 40,459 → 40,459 | keygen 62,646,849 → 62,646,849 | 1,458 → 1,458 slices |
+| LinkTiles / 128 | 4,654 → 4,483 | replay 88,102 → 87,153 | 75 → 75 ticks |
+| LinkTiles / 6 | 6,888 → 6,881 | replay 187,028 → 187,028 | 75 → 75 ticks |
+
+The RSA register pack's command count and content bytes decreased (2,039,555 →
+2,030,409) while its function count rose from 1,551 to 1,555. Its largest source
+by emitted lines was `Prime.probable` (7,147 → 7,140), whereas its largest task
+region belonged to `Keygen.generate` (1,154 → 1,121). With the 55-unit wake cost
+and 21-unit parking reserve, the minimum budget fell from 1,230 to 1,197.
+LinkTiles' largest source was `Index.erase` (486 → 480 lines with registers);
+measured pair deletion fell from 2,211 to 2,172 units or from 3,531 to 3,527
+with spilling. These are workload measurements; the interval certificate concerns
+correctness for every accepted assignment. See [generating profiles](lake-datapacks.md#compile-time-profiles).
 
 ## Calls and frames
 
@@ -124,9 +168,11 @@ See [cooperative tasks](tasks.md) for the tick-to-tick protocol.
 
 ## Parallel transfers and location reuse
 
-[Transfer](../Oria/Compiler/Lower/DP121/Transfer.lean) breaks move cycles with one temporary
-location and symbolically validates the schedule for arbitrary input stores.
-Its algorithm follows
+[Transfer](../Oria/Compiler/Lower/DP121/Transfer.lean) schedules a cycle of *k* score
+locations as *k − 1* native `><` operations. A two-score cycle is a single exchange.
+A cycle containing a storage location uses one temporary. The symbolic certificate
+checks the final value at every location other than the temporary for arbitrary input
+stores. The general parallel-move construction follows
 [Rideau, Serpette, and Leroy](https://xavierleroy.org/publi/parallel-move.pdf).
 
 Register moves use scoreboard operations; register/stack moves use store/get; stack copies

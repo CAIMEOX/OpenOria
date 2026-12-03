@@ -164,11 +164,11 @@ private def ConstructorClosed {a : ObjTy} {fields : List ObjTy} (catalog : Objec
 private def ConstructorsClosedPrim {g : Grade} {a : ObjTy}
     (catalog : ObjectCatalog) : IR.Tree.Prim g a → Prop
   | .construct reference _ => ConstructorClosed catalog reference
-  | .division _ _ | .checkpoint _ | .call _ _ | .recur _ _ | .execute _ _ _ | .command _ | .memory _ _ => True
+  | .divRem .. | .checkpoint _ | .call _ _ | .recur _ _ | .execute _ _ _ | .command _ | .memory _ _ => True
 
 private def TypesClosedPrim {g : Grade} {a : ObjTy} (catalog : ObjectCatalog) :
     IR.Tree.Prim g a → Prop
-  | .division left right => ExprTypeClosed catalog left ∧ ExprTypeClosed catalog right
+  | .divRem _ left right => ExprTypeClosed catalog left ∧ ExprTypeClosed catalog right
   | .checkpoint _ => True
   | .construct (a := a) (fields := fields) _ arguments
   | .memory (a := a) (fields := fields) _ arguments =>
@@ -210,6 +210,7 @@ mutual
         ConstructorsClosedRep catalog yes ∧ ConstructorsClosedRep catalog no
     | .matchMany _ rows => ConstructorsClosedRowsRep catalog rows
     | .scoped _ body => ConstructorsClosedRep catalog body
+    | .group .. => False
     | .fix _ _ body _ => ConstructorsClosedRep catalog body
     | .weaken _ body => ConstructorsClosedRep catalog body
     | .block _ body => ConstructorsClosedRep catalog body
@@ -239,6 +240,7 @@ mutual
         ExprTypeClosed catalog condition ∧ TypesClosedRep catalog yes ∧ TypesClosedRep catalog no
     | .matchMany values rows => ExprsTypesClosed catalog values ∧ TypesClosedRowsRep catalog rows
     | .scoped scope body => scope.fragment.All (ExprTypeClosed catalog) ∧ TypesClosedRep catalog body
+    | .group .. => False
     | .fix (sig := sig) _ _ body args =>
         SignatureTypesClosed catalog sig ∧ TypesClosedRep catalog body ∧ ExprsTypesClosed catalog args
     | .weaken _ body => TypesClosedRep catalog body
@@ -339,7 +341,7 @@ private def closeConstructor {a : ObjTy} {fields : List ObjTy} (catalog : Object
 private def closePrim {g : Grade} {a : ObjTy} (catalog : ObjectCatalog) :
     (primitive : IR.Tree.Prim g a) → Except Diagnostic (PLift (
       ConstructorsClosedPrim catalog primitive ∧ TypesClosedPrim catalog primitive))
-  | .division left right => do
+  | .divRem _ left right => do
       let ⟨leftClosed⟩ ← catalog.closeExpr left
       let ⟨rightClosed⟩ ← catalog.closeExpr right
       pure ⟨⟨True.intro, leftClosed, rightClosed⟩⟩
@@ -433,6 +435,7 @@ mutual
         let ⟨holesClosed⟩ ← scope.fragment.proveAll catalog.closeExpr
         let ⟨closed⟩ ← catalog.closeTreeRep body
         pure ⟨⟨closed.constructors, holesClosed, closed.types⟩⟩
+    | .group .. => .error .unloweredRecursion
     | .fix (sig := sig) _ _ body args => do
         let ⟨signatureClosed⟩ ← catalog.closeSignature sig
         let ⟨closed⟩ ← catalog.closeTreeRep body

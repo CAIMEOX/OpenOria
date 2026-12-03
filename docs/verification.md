@@ -47,20 +47,42 @@ recoverable Failure. Both observe the final state. `block_wp` and `leave_wp` con
 precisely the lexical exit for the relevant block, while `catch_wp` consumes Failure.
 `ignore_wp` uses the same Unit postcondition for both normal and Failure exits. It
 preserves effects performed before the exit. `I32.divide` is shared with Cont; its
-positive-divisor theorem connects the native result to Euclidean division of signed
-representatives, including negative dividends.
+positive-divisor theorems connect the native quotient and remainder to Euclidean division of signed
+representatives. `I32.mod` and the object `%` take Failure on a zero divisor. The remainder has
+the divisor's sign when nonzero. `I32.min` and `I32.max` are total signed-word expressions.
 
-An attributed function's `f.call.denote` equation uses its `DeclRef` and passes the
-logical operands to the model's call contract. `f.recipe` is a sealed compiler recipe
-created from the same reification term as the compiler registration. `Model.withDefinition`
-interprets it under a link environment. Install dependencies before dependent bodies.
-`Model.withDefinition_closed_wp` unfolds an installed zero-argument call using the
-normal source-body WP and the same compiler recipe.
-Local recursive groups use the explicit recursive-call bound of `Context.empty`.
-`Oria.Verification.Recursion` supplies `fix1_wp` for unary groups, including a callable
-induction hypothesis preserved by lexical extension. Use an invariant indexed by
-remaining entries; its zero-entry case must be impossible. This is the same finite
-unfolding taken by the source interpreter, rather than an assumption of termination.
+An attributed function exports `f.recipe`, `f.defined`, and `f.call.denote`.
+The first two associate its typed reference with the same source body used by the
+compiler; the last equation transports the caller's observed operands.
+`Model.withDefinition_wp` unfolds a call on any `Args Value` telescope. Each
+`bodyWP_param` introduces a staged argument and its observation in the callee's
+scope; `bodyWP_result` returns to the ordinary source WP. Records and variants use
+their logical `Value` just as scalar words do. A nullary call can also use
+`Model.withDefinition_closed_wp`.
+
+A named cycle can introduce a later callee with `mcfunction_signature decideFlag : Val Bool → Prog .pure Int32`.
+Earlier functions may use `decideFlag.call`. A public declaration is the default;
+`private mcfunction_signature` reserves module-local helpers and can mention private
+types. Complete the name with matching visibility in the same module. Fulfillment
+checks the full Lean type, including region guarantees, and supplies the recipe for
+linking. For a region-polymorphic definition, apply `bodyWP_region` to specialize its
+implicit region telescope at `.any`, then use the ordinary parameter and result rules.
+
+Use `Model.withDefinitions recipes depth localDepth` when several bodies call each
+other. Every call to a group member spends one level of `depth`; calls outside the
+group use the base model. `Defines.head` and `MemberOf.skip` establish exact
+membership under first-name lookup. `withDefinitions_succ_wp` opens one body;
+`withDefinitions_induction` proves contracts indexed by member and remaining depth.
+
+The bound in `Context.empty` is the number of entries available to each local recursive
+group along a call path. `fix_wp` covers a full argument telescope; `fix1_wp`,
+`fix2_wp` and `fix3_wp` expose arguments and their observations individually.
+A comma-separated `let rec` quotes mutually visible functions and lexical captures.
+Use `letRec_wp` with one `RecContract` per member. Its step gets the contracts of
+*all* siblings at the preceding depth, usable after lexical extension; its entry gets
+the entire family at the original depth. A successful total-correctness proof
+excludes all zero-depth entries. The [checked examples](../Oria/Proofs/Verification.lean)
+exercise argument rotation, calls with records and variants, and siblings of different arities.
 Unsupported operations and an exhausted recursion bound do not satisfy even a postcondition
 that permits recoverable Failure.
 
@@ -98,6 +120,35 @@ as a rely condition: the compiler's task slot and `#phase` protocol
 exclude competing verified users of task-owned scratch by convention. Raw Minecraft
 commands can still edit storage between slices. An external input or key must be
 snapshotted to protected scratch before relying on its contents after a checkpoint.
+
+## Managed score tables
+
+Import `Oria.Verification.Score`. A successful pack load establishes a total
+mutable word at each registered score address. In this initialized-state model
+`s.score table i` denotes the signed value at the table name and bounded index;
+`s.words table` is its host array view. The name and index determine aliasing.
+For a host natural `j`, pass `⟨j, hj⟩ : Fin n` when the proof must refer to that
+exact position. Lean's numeric literals at type `Fin n` are interpreted modulo `n`.
+`Store.initializeTable` describes first-load seeding of a mutable table. A reload
+with the same schema retains the existing words. Constant reads always denote
+the word selected from the current declaration's initializer, even in a custom
+world model. These source rules assume the pack retains ownership of its internal
+objective: an administrator or raw command that resets managed cells can invalidate
+the initialized-state assumption. Give external commands their own objectives.
+
+`readScore_wp` preserves the state. `writeScore_wp` puts the observed source word
+in exactly one cell and returns Unit, including when that word was already present.
+`words_setScore_self` expresses the result as a host array update. Different
+indices and differently named tables keep their words. The NBT documents and the
+client world are separate store components: a score write preserves every NBT view,
+and a native NBT write's `Store.Frames.scores` equality preserves every score.
+
+Use `Store.PreservesScores owned` as a conjunct of a checkpoint rely relation.
+The predicate selects physical cells, so a task can own a single index or an entire
+table. `checkpoint_score_wp` transports a protected word; `PreservesScores.words_eq`
+transports an owned array. The rely must allow at least one resume and the surrounding
+world must respect the ownership policy. The [checked examples](../Oria/Proofs/ScoreVerification.lean)
+combine same-value assignment, NBT framing and a write/checkpoint/read sequence.
 
 ## Proof boundary
 

@@ -86,7 +86,7 @@ public inductive Wide where
   deriving Oria.Object
 
 /--
-error: Oria.Diagnostic.persistentLayoutTooWide
+error: Persistent layout exceeds 30 slots
 -/
 #guard_msgs(error, substring := true) in
 @[mcfunction]

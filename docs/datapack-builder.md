@@ -1,7 +1,7 @@
 # Building a datapack
 
 `Datapack.Spec` selects public entries, tasks, load/tick callbacks, persistent roots, global
-native documents, and collector paths. `@[datapack]` collects their named dependencies and
+native documents, score tables, and collector paths. `@[datapack]` collects their named dependencies and
 publishes a finite `.artifact`.
 
 ## Source example
@@ -65,8 +65,8 @@ failure to native failure after cleanup. Load/tick callbacks isolate failures at
 
 The wrapper initializes its invocation arena and data stack, calls the compiled function,
 and releases temporary state after completion.
-Programs with managed persistent roots or global native documents additionally check storage
-readiness.
+Programs with managed persistent roots, global native documents or owned score tables also check
+storage readiness.
 An active invocation must respect reserved compiler storage and avoid reentering a public
 wrapper that would reset that storage.
 
@@ -157,6 +157,12 @@ independently of the managed persistent heap. See [native globals](nbt.md#global
 for ownership, copying, and reload behavior, and the checked
 [GlobalNbt example](../Oria/Examples/GlobalNbt.lean) for a complete declaration and registration.
 
+## Static scoreboard storage
+
+`Datapack.score t` registers a mutable scalar, fixed-width table or read-only table
+in the pack's namespace. See [package-owned scoreboard words](score-storage.md) for
+initialization, reloads, compile-time indexing and cost.
+
 ## Resources and files
 
 Public paths use `PublicFunctionPath` and reserve `__oria` for generated functions.
@@ -165,6 +171,29 @@ Internal function IDs are compiler-assigned; they are not a Minecraft access-con
 The output includes public functions, internal blocks, macro helpers, `pack.mcmeta`, and
 load/tick tags when registered. The DP121 metadata has min/max format `[121, 0]`.
 Resource path segments preserve dots and cannot escape the artifact directory.
+
+A specification can also register any value with a Lean `ToJson` instance:
+
+```lean
+structure Reward where
+  experience : Nat
+  deriving Lean.ToJson
+
+def withResources : Oria.Datapack.Spec := Oria.Datapack.build {ns := "puzzle"} do
+  Oria.Datapack.json "advancement" "click" (Lean.Json.mkObj [
+    ("criteria", Lean.Json.mkObj [("used", Lean.Json.mkObj [("trigger", "minecraft:tick")])]),
+    ("rewards", Lean.toJson (Reward.mk 3))])
+  Oria.Datapack.json "tags/block" "markers" (Lean.Json.mkObj [("values", Lean.toJson ["minecraft:stone"])])
+    (ns := some "minecraft")
+```
+
+These registrations install `data/puzzle/advancement/click.json` and
+`data/minecraft/tags/block/markers.json`. An omitted namespace follows the effective
+pack settings. Category and path use checked `ResourcePath` segments. The top-level
+`function` directory is reserved for compiled functions. Duplicate files, file/directory
+prefixes, and collisions with generated load or tick tags are diagnosed. JSON is rendered
+once with Lean's printer at width 120 with a final newline. An OriaJson resource with a
+`Lean.ToJson` instance goes directly into `json`; its encoder and types stay in the application.
 
 Target call-closure evidence is required before file assembly.
 `Artifact` uses Lean.Json for metadata and System.FilePath for paths.

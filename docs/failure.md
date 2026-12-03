@@ -116,6 +116,42 @@ which stores to emit. Direct `ignore` can execute a command without capturing ei
 a propagating statement needs success, and binding an observed integer also needs result.
 Ignoring a named call retains the callee's internal failure control flow.
 
+### Native result delivery
+
+A delivered failure and an absent callback are distinct in Java 26.3. For
+`execute store success score S ... store result score R ... run command`, setting
+both targets to 777 before the command gives these observable pairs:
+
+| Command in a single source | Final `(S, R)` |
+| --- | --- |
+| Read a numeric tag or a score equal to zero | `(1, 0)` |
+| Missing NBT path, out-of-bounds index, unchanged NBT write, unset score read, score division by zero | `(0, 0)` |
+| Direct macro call with missing fields or expansion rejected by the parser | `(0, 0)` |
+| `execute as` selecting no entities, or a false condition before `run` | `(777, 777)` |
+| Call a function that reaches the end of its lines | `(777, 777)` |
+| Call a function ending in `return fail` | `(0, 0)` |
+
+Each surviving execution source delivers separately. A later branch sees scores
+written by an earlier branch. A single delivery applies nested stores in their
+written order, including when the two targets name the same score.
+
+`return run` also manages the enclosing function's return sink. Inside a function,
+an empty execution chain or a call that falls through leaves local stores untouched
+and returns failure to the caller. A rejected macro instantiation in tail position
+delivers failure to local stores and discards the frame; the caller's stores remain
+untouched. This distinction survives another tail call.
+
+DP121 uses the fixed executor terminals of planned data and scoreboard commands and
+the structured exits of its own helpers to recognize guaranteed delivery. It emits
+only the demanded stores in those cases. For open commands and helpers whose
+return cannot be established, it initializes the demanded destinations to zero.
+The language's failure edge binds no payload; a successful zero takes the normal edge.
+
+The DP121 reference interpreter models callback order and frame returns. Its game
+model supplies score and NBT operations, macro parsing, and the sources produced
+by an execute traversal. The model's single-receipt law uses the same recognized
+executor terminals as the compiler.
+
 ## Invocation boundaries
 
 A public Unit entry completes with native success and result zero. An unhandled failure
@@ -141,6 +177,10 @@ successful zero, short-circuiting, fallback, Option capture, cross-function prop
 nested recovery, callback isolation, initializer publication, and cleanup after a failing
 public entry. Execute, persistent-memory, and command-family fixtures exercise the same
 protocol in their own contexts.
+
+[StoreReceipts](../integration/rps/StoreReceipts.java) checks the delivery matrix on
+the pinned server. [RegisterRuntime](../Oria/Proofs/Fixtures/RegisterRuntime.lean)
+exercises fallback and successful zero from compiled source at budgets 128, 8 and 6.
 
 Scope and arity are indexed. The grade algebra is proved in
 [Effect.Grade](../Oria/Effect/Grade.lean); [Failure](../Oria/Proofs/Failure.lean) proves

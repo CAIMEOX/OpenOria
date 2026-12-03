@@ -25,7 +25,7 @@ data remove storage register_test:runtime "stack"[-1]
 execute store result storage register_test:runtime "macro"."p0" int 1 run scoreboard players get #r0 register_test.oria
 function register_test:__oria/m0/b0/i1/macro with storage register_test:runtime "macro"
 data modify storage register_test:runtime "stack" append value {"locals":[0],"saved":[],"result":[]}
-scoreboard players set #r0 register_test.oria 4
+scoreboard players set #r1 register_test.oria 4
 function register_test:__oria/m2/b0
 scoreboard players operation #r0 register_test.oria = #ret0 register_test.oria
 data remove storage register_test:runtime "stack"[-1]

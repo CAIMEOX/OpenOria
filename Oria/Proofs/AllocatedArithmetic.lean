@@ -35,7 +35,7 @@ run_cmd
   let code : Code := ⟨fun {kind} _ => match kind with
     | .plain => .plain #[] | .macro _ => .macro #[]⟩
   let operations : List (BinaryOp .i32 .i32 .i32 × (Int32 → Int32 → Int32)) :=
-    [(.add, (· + ·)), (.sub, (· - ·)), (.mul, (· * ·))]
+    [(.add, (· + ·)), (.sub, (· - ·)), (.mul, (· * ·)), (.min, min), (.max, max)]
   for target in [Place.score left, .score right, .storage leftCell, .storage rightCell] do
     for (leftSource, rightSource) in [(Place.score left, Place.score right),
         (.storage leftCell, .storage rightCell), (.score left, .storage rightCell),
@@ -44,10 +44,12 @@ run_cmd
           (-2147483648, -1), (-2147483648, 3), (2147483647, -7),
           (-2147483648, -2147483648), (2147483647, 2147483647),
           (0, -2147483648), (0, 2147483647), (-2147483648, 2147483647), (2147483647, -2147483648)] do
-        let initial : State model := ⟨fun s => if s = left then l else if s = right then r else 0,
+        let initial : State model := ⟨(fun s => match s.holder with
+          | .pooled w => w -- The load function has initialized its literal operands.
+          | _ => if s = left then l else if s = right then r else 0),
           fun p => if p = leftCell then l else if p = rightCell then r else 0, #[]⟩
         let check (expected : Int32) (instructions : List (Command .plain)) : CommandElabM Unit := do
-          let some result := evalPlainLines model code 200 instructions initial (.succeeded 0)
+          let some result := evalPlainLines model code 200 instructions initial
             | throwError "arithmetic evaluation exhausted fuel"
           let actual := match target with
             | .score score => result.state.scores score
@@ -55,26 +57,29 @@ run_cmd
           unless actual == expected do
             throwError "aliased arithmetic returned {actual}, expected {expected}"
         for (op, expected) in operations do
-          let instructions := Arithmetic.binary bank op target (.loc leftSource) (.loc rightSource)
-          check (expected l r) instructions
+          for (a, b) in [(.loc leftSource, .loc rightSource), (.imm l, .loc rightSource),
+              (.loc leftSource, .imm r), (.imm l, .imm r)] do
+            check (expected l r) (Arithmetic.binary bank op target a b)
         for flag in [Place.score left, .score right, .storage leftCell, .storage rightCell] do
           if flag != target then
             for demanded in [#v[some flag, some target], #v[some flag, none],
                 #v[none, some target], #v[none, none]] do
-              let instructions := Arithmetic.division bank demanded (.loc leftSource) (.loc rightSource)
-              let some result := evalPlainLines model code 200 instructions initial (.succeeded 0)
-                | throwError "division evaluation exhausted fuel"
-              let read : Place → Int32
-                | .score score => result.state.scores score
-                | .storage path => result.state.storage path
-              let expected := Oria.I32.divide l r
-              if demanded[0].isSome then
-                unless read flag == (if expected.isSome then 1 else 0) do
-                  throwError "division success differs for {l} / {r}"
-              if let some value := expected then
-                if demanded[1].isSome then
-                  unless read target == value do
-                    throwError "aliased division returned {read target}, expected {value}"
+              for op in ([.quotient, .remainder] : List Oria.IR.DivOp) do
+                for b in [.loc rightSource, .imm r] do
+                  let instructions := Arithmetic.divRem op bank demanded (.loc leftSource) b
+                  let some result := evalPlainLines model code 200 instructions initial
+                    | throwError "division evaluation exhausted fuel"
+                  let read : Place → Int32
+                    | .score score => result.state.scores score
+                    | .storage path => result.state.storage path
+                  let expected := op.eval l r
+                  if demanded[0].isSome then
+                    unless read flag == (if expected.isSome then 1 else 0) do
+                      throwError "division success differs for {l} / {r}"
+                  if let some value := expected then
+                    if demanded[1].isSome then
+                      unless read target == value do
+                        throwError "aliased division returned {read target}, expected {value}"
         check (-l) (Arithmetic.unary bank .neg target (.loc leftSource))
         check (if l ≤ r then 1 else 0)
           (Arithmetic.binary bank .le target (.loc leftSource) (.loc rightSource))

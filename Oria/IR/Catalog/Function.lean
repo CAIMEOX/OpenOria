@@ -71,7 +71,7 @@ private def FunctionsClosedPrim {g : Grade} {a : ObjTy} (catalog : Catalog) :
   | .call reference _ => Resolves catalog reference
   | .execute _ reference _ => Resolves catalog reference
   | .recur _ _ => False
-  | .division _ _ | .checkpoint _ | .construct _ _ | .command _ | .memory _ _ => True
+  | .divRem .. | .checkpoint _ | .construct _ _ | .command _ | .memory _ _ => True
 
 mutual
   private def FunctionsClosedRep {g : Grade} {a : ObjTy} (catalog : Catalog) :
@@ -86,7 +86,7 @@ mutual
         FunctionsClosedRep catalog yes ∧ FunctionsClosedRep catalog no
     | .matchMany _ rows => FunctionsClosedRowsRep catalog rows
     | .scoped _ body => FunctionsClosedRep catalog body
-    | .fix _ _ _ _ => False
+    | .group .. | .fix _ _ _ _ => False
     | .weaken _ body => FunctionsClosedRep catalog body
     | .block _ body => FunctionsClosedRep catalog body
     | .leave _ _ => True
@@ -112,7 +112,7 @@ private def closePrim {g : Grade} {a : ObjTy} (catalog : Catalog) :
   | .call reference _ => catalog.resolve reference
   | .execute _ reference _ => catalog.resolve reference
   | .recur _ _ => .error .unloweredRecursion
-  | .division _ _ | .checkpoint _ | .construct _ _ | .command _ | .memory _ _ => .ok ⟨True.intro⟩
+  | .divRem .. | .checkpoint _ | .construct _ _ | .command _ | .memory _ _ => .ok ⟨True.intro⟩
 
 mutual
   private def closeTreeRep {g : Grade} {a : ObjTy} (catalog : Catalog) :
@@ -135,7 +135,7 @@ mutual
         pure ⟨⟨yesClosed, noClosed⟩⟩
     | .matchMany _ rows => catalog.closeRowsRep rows
     | .scoped _ body => catalog.closeTreeRep body
-    | .fix _ _ _ _ => .error .unloweredRecursion
+    | .group .. | .fix _ _ _ _ => .error .unloweredRecursion
     | .weaken _ body => catalog.closeTreeRep body
     | .block _ body => catalog.closeTreeRep body
     | .leave _ _ => pure ⟨True.intro⟩

@@ -1,6 +1,7 @@
 module
 
 public import Oria.Datapack.Artifact
+public import Oria.Datapack.Report
 public import Lean.Environment
 import Oria.Meta.Collect
 import Oria.Compiler
@@ -11,8 +12,7 @@ import Qq.MetaM
 
 namespace Oria.Datapack
 
-/-- Compile an environment-backed data-pack specification to finite output files. -/
-public def compile (env : Lean.Environment) (spec : Spec) : Except Diagnostic Artifact := do
+private def compileCore (env : Lean.Environment) (spec : Spec) : Except Diagnostic (Artifact × Thunk Report) := do
   spec.check
   let settings := spec.settings
   let commands ← Oria.Command.Catalog.build
@@ -27,10 +27,14 @@ public def compile (env : Lean.Environment) (spec : Spec) : Except Diagnostic Ar
       throw (.rootTypeMismatch ref.ref.name ref.type root.initial.signature.result)
     pure root
   let candidate ← Oria.collect env spec.roots commands persistentRoots
+  let tables := Std.HashMap.ofList (spec.scores.toList.map fun t => (t.name, t))
   for member in candidate.members do
+    for used in member.dependencies.scores do
+      let some decl := tables[used.name]? | throw (.unknownScoreTable member.definition.source used.name.render)
+      unless decl == used do throw (.scoreTableMismatch member.definition.source used.name.render)
     for root in member.dependencies.globals do
       unless spec.globals.any (fun declared => decide (declared.ref = root)) do
-        throw (.unknownNbtGlobal root.storage.render (root.path.format.pretty 120))
+        throw (.unknownNbtGlobal member.definition.source root.storage.render root.path root.schema)
   let prepared ← Lower.Machine.prepare candidate
   let config : Lower.DP121.Config := {
     resourceNamespace := settings.ns
@@ -38,6 +42,7 @@ public def compile (env : Lean.Environment) (spec : Spec) : Except Diagnostic Ar
     registerBudget := settings.registerBudget
     sliceBudget := settings.sliceBudget
     globals := spec.globals
+    scores := spec.scores
     rootNames := Std.HashMap.ofList (spec.persistentRoots.toList.map fun (id, ref) => (ref.ref.name, id))
     collectors := spec.collectors.map fun path => ⟨Runtime.GC.grade.handled, path, Runtime.GC.reference⟩ }
   let candidate ← if spec.collectors.isEmpty then pure candidate else do
@@ -52,9 +57,23 @@ public def compile (env : Lean.Environment) (spec : Spec) : Except Diagnostic Ar
   let compiled ← Oria.Program.compile collected
   let source := compiled.closed
   let machine ← Lower.Machine.lowerProgram source prepared
-  let target ← Lower.DP121.lower config machine candidate.commands spec.registrations
+  let (target, profile) ← Lower.DP121.lowerProfiled config machine candidate.commands spec.registrations
   let ⟨closed⟩ ← target.checkCalls
-  Artifact.ofProgram settings target closed
+  let artifact ← Artifact.ofProgram spec target closed
+  return (artifact, Thunk.mk fun _ => {profile.get with
+    jsonFiles := (artifact.files.filter (·.path.extension == some "json")).size
+    declaredResources := spec.resources.size
+    bytes := artifact.files.foldl (fun n f => n + f.contents.utf8ByteSize) 0})
+
+/-- Compile a specification and obtain its final file inventory statistics, physical
+allocation costs, and worst-case task region quotas. -/
+public def compileWithReport (env : Lean.Environment) (spec : Spec) : Except Diagnostic (Artifact × Report) := do
+  let (artifact, report) ← compileCore env spec
+  return (artifact, report.get)
+
+/-- Compile an environment-backed specification to finite installable files. -/
+public def compile (env : Lean.Environment) (spec : Spec) : Except Diagnostic Artifact :=
+  Prod.fst <$> compileCore env spec
 
 namespace Elab
 
@@ -73,7 +92,7 @@ private def addDatapack (decl : Name) : CoreM Unit := do
     let spec ← MetaM.run' <| Eval.spec (mkConst decl)
     let artifact ← match compile env spec with
       | .ok artifact => pure artifact
-      | .error diagnostic => throwErrorAt attr "datapack `{decl}`: {repr diagnostic}"
+      | .error diagnostic => throwErrorAt attr "datapack `{privateToUserName decl}`: {diagnostic}"
     addAndCompile (.defnDecl {
       name := artifactName
       levelParams := []
@@ -83,6 +102,17 @@ private def addDatapack (decl : Name) : CoreM Unit := do
       safety := .safe
     }) (logCompileErrors := true)
   setEnv staged
+
+/-- Register a closed pack specification for the native Lake exporter. Validation and
+emission of the pack take place when a datapack facet is built. -/
+initialize specAttribute : TagAttribute ←
+  registerTagAttribute `datapack_spec
+    "Export a closed data-pack specification when a Lake datapack facet is requested."
+    (validate := fun decl => do
+      let info ← getConstInfo decl
+      unless info.levelParams.isEmpty && (← MetaM.run' (isDefEq info.type q(Spec))) do
+        throwError "datapack specifications must have the closed type `Datapack.Spec`")
+    (applicationTime := .afterCompilation)
 
 initialize datapackAttribute : TagAttribute ←
   registerTagAttribute `datapack

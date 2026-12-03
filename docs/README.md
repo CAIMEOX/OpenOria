@@ -24,6 +24,7 @@ The [generated reference](../docbuild/README.md) provides searchable declaration
 - [Source program verification](verification.md): logical values, standard Hoare triples, storage frames, and tasks.
 - [Cooperative tasks](tasks.md): checkpoints, tick-to-tick continuations, fuel, and task workspace.
 - [Persistent memory](persistent-memory.md): named roots, explicit promotion, Ref, and manual GC.
+- [Package-owned scoreboard words](score-storage.md): scalar and fixed-width state, constant operands, and reloads.
 - [NBT](nbt.md): derived native documents, typed paths, runtime snapshots, and native macro transport.
 - [Global native documents](nbt.md#global-native-documents): typed storage variables and reload semantics.
 - [Execute](execute.md): selectors, ordered context changes, conditions, and result receivers.

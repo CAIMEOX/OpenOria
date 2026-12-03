@@ -289,7 +289,30 @@ public def nativeLoop := capture (show Prog _ Int32 from do
     Scoreboard.set (.named "#native") scores (.static digit)
   return 7)
 
+/-- Compare two live signed words and publish their checked floor remainder. -/
+@[mcfunction]
+public def nativeArithmetic := capture (show Prog _ Int32 from do
+  let a ← Scoreboard.get (.named "#lhs") scores
+  let b ← Scoreboard.get (.named "#rhs") scores
+  Scoreboard.set (.named "#min") scores (I32.min a b)
+  Scoreboard.set (.named "#max") scores (I32.max a b)
+  a % b)
+
+/-- Two local functions capture the live input and alternate across a shared recursive scope. -/
+@[mcfunction]
+public def mutualCounter := capture (show Prog _ Int32 from do
+  let seed ← Scoreboard.get input scores
+  let rec left (n acc : Val Int32) : Prog .pure Int32 := do
+    if n <= 0 then return acc + seed
+    right (n - 1) (acc + 1) 2,
+    right (n acc step : Val Int32) : Prog .pure Int32 := do
+      if n <= 0 then return acc - seed
+      left (n - 1) (acc + step)
+  left 6 0)
+
 private def entries : Builder Unit := do
+  entry "alternating" mutualCounter.ref
+  entry "arithmetic" nativeArithmetic.ref
   onLoad setup.ref
   entry "records" records.ref
   entry "durable-records" durableRecords.ref

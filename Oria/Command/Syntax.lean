@@ -586,7 +586,7 @@ public structure Decl where
   key : Lean.Name
   sig : Signature
   template : Template sig.schema
-  cost : Option Nat := none
+  cost : Option Nat := some 1
   deriving DecidableEq
 
 /-- A command reference whose signature and template are checked during linking. -/
@@ -594,7 +594,7 @@ public structure Ref (sig : Signature) where
   key : Lean.Name
   template : Template sig.schema
   /-- Upper bound on native execution cost, excluding compiler-generated stores and macros. -/
-  cost : Option Nat := none
+  cost : Option Nat := some 1
   deriving Repr
 
 /-- One command call with encoded arguments and typed dynamic values. -/

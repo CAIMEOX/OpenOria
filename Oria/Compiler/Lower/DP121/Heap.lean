@@ -13,8 +13,8 @@ public structure Config where
   storage : ResourceId
   objective : Oria.Command.Objective
 
-private def score (config : Config) (name : Oria.Command.SyntaxToken) : Score :=
-  ⟨.ofToken name, config.objective⟩
+private def score (config : Config) (name : Oria.Command.SyntaxToken) (h : OrdinaryName name := by decide) : Score :=
+  ⟨.ofToken name h, config.objective⟩
 
 private def counter (config : Config) : Score := score config "#heap_count"
 private def index (config : Config) : Score := score config "#heap_index"

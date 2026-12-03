@@ -11,7 +11,7 @@ public def StoragePath.format (p : StoragePath) : Std.Format :=
 open Std Std.Format
 
 private def score (s : Score) : Std.Format :=
-  s.holder.token.text ++ " " ++ s.objective.token.text
+  s.holder.text ++ " " ++ s.objective.token.text
 
 private def formatScoreboard : Scoreboard → Std.Format
   | .objectiveAdd o => "scoreboard objectives add " ++ o.token.text ++ " dummy"

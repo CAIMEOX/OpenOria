@@ -225,9 +225,8 @@ execute if score #s0 batch.oria matches 1 run return run function batch:__oria/m
 data/batch/function/__oria/m146/b0.mcfunction
 execute unless score #nbt_ok batch.oria matches 1 run scoreboard players set #panic batch.oria 1
 execute unless score #nbt_ok batch.oria matches 1 run return fail
-execute if score #s0 batch.oria matches 1.. run scoreboard players set #read_space batch.oria 1
-execute if score #read_space batch.oria matches 0 run scoreboard players operation #read_index batch.oria -= #s0 batch.oria
-execute if score #read_space batch.oria matches 1 run scoreboard players operation #read_index batch.oria += #s0 batch.oria
+execute unless score #read_space batch.oria matches 1.. run scoreboard players operation #read_index batch.oria -= #s0 batch.oria
+execute if score #read_space batch.oria matches 1.. run scoreboard players operation #read_index batch.oria += #s0 batch.oria
 execute if score #s0 batch.oria matches 1 run return run function batch:__oria/m0/b2
 
 data/batch/function/__oria/m146/b0/i0/nbt.mcfunction
@@ -238,8 +237,8 @@ data/batch/function/__oria/m146/b0/i1/macro.mcfunction
 $return run setblock ~0 ~0 ~0 minecraft:chest[facing=north]$(p0) replace
 
 data/batch/function/__oria/m146/b0/i1/macro/arg0.mcfunction
-$execute if score #read_space batch.oria matches 0 run data modify storage batch:runtime "macro"."p0" set from storage batch:runtime "arena"[$(p0)]."value"
-$execute if score #read_space batch.oria matches 1 run data modify storage batch:runtime "macro"."p0" set from storage batch:persistent "slots"[$(p0)]."value"
+$execute unless score #read_space batch.oria matches 1.. run data modify storage batch:runtime "macro"."p0" set from storage batch:runtime "arena"[$(p0)]."value"
+$execute if score #read_space batch.oria matches 1.. run data modify storage batch:runtime "macro"."p0" set from storage batch:persistent "slots"[$(p0)]."value"
 
 data/batch/function/__oria/m147/b0.mcfunction
 execute store success score #s2 batch.oria run execute store result score #s3 batch.oria run attribute @e[tag=control.rider,limit=1] minecraft:max_health get -10
@@ -297,9 +296,8 @@ execute as @e[tag=execution.actor,dx=2,dy=2,dz=2] run function batch:__oria/m6/b
 data/batch/function/__oria/m160/b0.mcfunction
 execute unless score #nbt_ok batch.oria matches 1 run scoreboard players set #panic batch.oria 1
 execute unless score #nbt_ok batch.oria matches 1 run return fail
-execute if score #s0 batch.oria matches 1.. run scoreboard players set #read_space batch.oria 1
-execute if score #read_space batch.oria matches 0 run scoreboard players operation #read_index batch.oria -= #s0 batch.oria
-execute if score #read_space batch.oria matches 1 run scoreboard players operation #read_index batch.oria += #s0 batch.oria
+execute unless score #read_space batch.oria matches 1.. run scoreboard players operation #read_index batch.oria -= #s0 batch.oria
+execute if score #read_space batch.oria matches 1.. run scoreboard players operation #read_index batch.oria += #s0 batch.oria
 execute if score #s0 batch.oria matches 1 run return run function batch:__oria/m0/b2
 
 data/batch/function/__oria/m160/b0/i0/nbt.mcfunction
@@ -615,9 +613,8 @@ execute if slots block ~0 ~0 ~0 container.1 run function batch:__oria/m6/b0
 data/batch/function/__oria/m244/b0.mcfunction
 execute unless score #nbt_ok batch.oria matches 1 run scoreboard players set #panic batch.oria 1
 execute unless score #nbt_ok batch.oria matches 1 run return fail
-execute if score #s0 batch.oria matches 1.. run scoreboard players set #read_space batch.oria 1
-execute if score #read_space batch.oria matches 0 run scoreboard players operation #read_index batch.oria -= #s0 batch.oria
-execute if score #read_space batch.oria matches 1 run scoreboard players operation #read_index batch.oria += #s0 batch.oria
+execute unless score #read_space batch.oria matches 1.. run scoreboard players operation #read_index batch.oria -= #s0 batch.oria
+execute if score #read_space batch.oria matches 1.. run scoreboard players operation #read_index batch.oria += #s0 batch.oria
 execute if score #s0 batch.oria matches 1 run return run function batch:__oria/m0/b2
 
 data/batch/function/__oria/m244/b0/i0/nbt.mcfunction

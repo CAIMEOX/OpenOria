@@ -32,6 +32,8 @@ private def model : Semantics.Cont.Model Unit := {
     | .add, .i32 x, .i32 y => pure (.returned (.i32 (x + y)))
     | .sub, .i32 x, .i32 y => pure (.returned (.i32 (x - y)))
     | .mul, .i32 x, .i32 y => pure (.returned (.i32 (x * y)))
+    | .min, .i32 x, .i32 y => pure (.returned (.i32 (min x y)))
+    | .max, .i32 x, .i32 y => pure (.returned (.i32 (max x y)))
     | .le, .i32 x, .i32 y => pure (.returned (.bool (x ≤ y)))
     | .lt, .i32 x, .i32 y => pure (.returned (.bool (x < y)))
     | .eq, .i32 x, .i32 y => pure (.returned (.bool (x == y)))

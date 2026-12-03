@@ -102,7 +102,7 @@ public def add {sig : Signature} (catalog : Catalog) (ref : Ref sig) : Except Di
 
 private def CommandsClosedPrim {g : Grade} {a : ObjTy} (catalog : Catalog) : IR.Tree.Prim g a → Prop
   | .command request => Resolves catalog request
-  | .division _ _ | .checkpoint _ | .construct _ _ | .call _ _ | .recur _ _ | .execute _ _ _ | .memory _ _ => True
+  | .divRem .. | .checkpoint _ | .construct _ _ | .call _ _ | .recur _ _ | .execute _ _ _ | .memory _ _ => True
 
 mutual
   private def CommandsClosedRep {g : Grade} {a : ObjTy} (catalog : Catalog) : IR.Tree.TreeRep g a → Prop
@@ -116,6 +116,7 @@ mutual
         CommandsClosedRep catalog yes ∧ CommandsClosedRep catalog no
     | .matchMany _ rows => CommandsClosedRowsRep catalog rows
     | .scoped _ body => CommandsClosedRep catalog body
+    | .group .. => False
     | .fix _ _ body _ => CommandsClosedRep catalog body
     | .weaken _ body => CommandsClosedRep catalog body
     | .block _ body => CommandsClosedRep catalog body
@@ -142,7 +143,7 @@ private def closePrim {g : Grade} {a : ObjTy} (catalog : Catalog) :
     (primitive : IR.Tree.Prim g a) →
     Except Diagnostic (PLift (CommandsClosedPrim catalog primitive))
   | .command request => catalog.resolve request
-  | .division _ _ | .checkpoint _ | .construct _ _ | .call _ _ | .recur _ _ | .execute _ _ _ | .memory _ _ => .ok ⟨True.intro⟩
+  | .divRem .. | .checkpoint _ | .construct _ _ | .call _ _ | .recur _ _ | .execute _ _ _ | .memory _ _ => .ok ⟨True.intro⟩
 
 mutual
   private def closeTreeRep {g : Grade} {a : ObjTy} (catalog : Catalog) :
@@ -165,6 +166,7 @@ mutual
         pure ⟨⟨yesClosed, noClosed⟩⟩
     | .matchMany _ rows => catalog.closeRowsRep rows
     | .scoped _ body => catalog.closeTreeRep body
+    | .group .. => .error .unloweredRecursion
     | .fix _ _ body _ => catalog.closeTreeRep body
     | .weaken _ body => catalog.closeTreeRep body
     | .block _ body => catalog.closeTreeRep body

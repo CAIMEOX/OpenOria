@@ -219,7 +219,7 @@ run_cmd
   let _dynamic ← elaborate ``dynamicTailIf
   let host ← elaborate ``hostBoolIf
   let expected :=
-    "fn (%0 : I32, %1 : I32) -> I32 !{req=0, eff=0} {\n  return %0\n}"
+    "fn (%0 : I32, %1 : I32) -> I32 pure {\n  return %0\n}"
   unless host.definition.pretty 100 == expected do
     throwError "host `Bool` if did not reduce during quotation:\n{host.definition.pretty 100}"
 
@@ -358,7 +358,7 @@ private def hostHelpers (x : Val Int32) : Prog .pure Int32 := do
 /--
 error: Oria `do` grade mismatch
 inferred: requires {executor} effects {scoreboardRead, failure}
-declared: requires {} effects {}
+declared: pure
 -/
 #guard_msgs(error, substring := true) in
 private def insufficientGrade : Prog .pure Int32 := do

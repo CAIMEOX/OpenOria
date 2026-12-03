@@ -52,6 +52,7 @@ open Oria.Command (ArgCodec)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.random ||| Eff.chat
   } := {
     key := `minecraft.std.kick
+    cost := none
     template := .positional ["kick"] }
 
 /-- Disconnect selected players with a native message reason. -/
@@ -61,6 +62,7 @@ open Oria.Command (ArgCodec)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.random ||| Eff.chat
   } := {
     key := `minecraft.std.kickReason
+    cost := none
     template := .positional ["kick"] }
 
 /-- Send transfer packets to selected players. -/
@@ -70,6 +72,7 @@ open Oria.Command (ArgCodec)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.random
   } := {
     key := `minecraft.std.transfer
+    cost := none
     template := .positional ["transfer"] }
 
 /-- Enable the whitelist and enforce admission. -/
@@ -79,6 +82,7 @@ open Oria.Command (ArgCodec)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.random
   } := {
     key := `minecraft.std.whitelistOn
+    cost := none
     template := .positional ["whitelist", "on"] }
 
 /-- Disable the whitelist. -/
@@ -106,6 +110,7 @@ open Oria.Command (ArgCodec)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.random
   } := {
     key := `minecraft.std.whitelistReload
+    cost := none
     template := .positional ["whitelist", "reload"] }
 
 /-- Add selected profiles to the whitelist. -/
@@ -124,6 +129,7 @@ open Oria.Command (ArgCodec)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.random
   } := {
     key := `minecraft.std.whitelistRemove
+    cost := none
     template := .positional ["whitelist", "remove"] }
 
 /-- Ban selected profiles with the native default reason. -/
@@ -133,6 +139,7 @@ open Oria.Command (ArgCodec)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.random ||| Eff.chat
   } := {
     key := `minecraft.std.banPlayers
+    cost := none
     template := .positional ["ban"] }
 
 /-- Ban selected profiles with a native message reason. -/
@@ -142,6 +149,7 @@ open Oria.Command (ArgCodec)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.random ||| Eff.chat
   } := {
     key := `minecraft.std.banPlayersReason
+    cost := none
     template := .positional ["ban"] }
 
 /-- Ban an address and disconnect players using it. -/
@@ -151,6 +159,7 @@ open Oria.Command (ArgCodec)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.random ||| Eff.chat
   } := {
     key := `minecraft.std.banIp
+    cost := none
     template := .positional ["ban-ip"] }
 
 /-- Ban an address with a native message reason. -/
@@ -160,6 +169,7 @@ open Oria.Command (ArgCodec)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.random ||| Eff.chat
   } := {
     key := `minecraft.std.banIpReason
+    cost := none
     template := .positional ["ban-ip"] }
 
 /-- Count profile and IP bans. -/
@@ -223,6 +233,7 @@ open Oria.Command (ArgCodec)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.random
   } := {
     key := `minecraft.std.deop
+    cost := none
     template := .positional ["deop"] }
 
 /-- Set the idle timeout in minutes. -/

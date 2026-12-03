@@ -24,7 +24,7 @@ example : (BarProperty.name (.literal "Round")).requirements = Req.none := rfl
 example : (TeamProperty.prefix (.literal "[R]")).requirements = Req.none := rfl
 example (scope : AdvancementScope) : (Command.encode scope).requirements = Req.none := rfl
 
-#guard Std.Manifest.commandDeclarations.length == 176
+#guard Std.Manifest.commandDeclarations.length == 179
 #guard Std.Manifest.commandCatalog.isOk
 
 end Oria.Proofs.StdBatch

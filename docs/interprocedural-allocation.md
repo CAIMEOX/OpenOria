@@ -92,6 +92,22 @@ The strategy minimizes preservation through callee-aware preferences. Register p
 recursive interference, and conservative summaries can still require storage. The
 [calling convention](register-allocation.md) specifies the resulting frame operations.
 
+## Argument and result handoffs
+
+An already placed callee contributes its demanded entry homes to the caller's
+weighted copy graph. Within a recursive SCC sibling entry homes come from the frozen
+component snapshot; self edges use the same function's actual coloring. The final
+save analysis uses the selected placements. The ordinary registers and reserved result
+scores occupy separate namespaces.
+
+A synchronous call immediately returned by its caller routes the demanded components
+straight from the callee result ABI to the caller result ABI. The transfer can select,
+reorder, or mix these words with literals and preserved caller words. Wider results
+address the correct caller or callee frame before popping. A single-use terminal-call
+adapter can be laid out as fallthrough before helper interning; surviving identical
+helpers can still share a file. This removes intermediate copies without aliasing
+`#ret0` or `#ret1` with allocated registers.
+
 ## Parallel transfer validation
 
 Wide calls exercise the symbolic store used by the parallel-move checker. Its execution

@@ -28,7 +28,7 @@ private def edge {n : Nat} {layout : List Nat} (names : Vector Nat n) (target : 
 
 private def operation {n : Nat} {functions : List Signature} {m : Nat}
     (names : Vector Nat n) : Op functions n m → Format
-  | .division left right => "div " ++ tuple [atom names left, atom names right]
+  | .divRem op left right => (if op == .quotient then ("div " : Format) else "mod ") ++ tuple [atom names left, atom names right]
   | .nbt op args => (MemoryOp.nbt op).format ++ " " ++
       tuple (args.foldl (fun out value => out ++ [atom names value]) [])
   | .checkpoint forced => if forced then "yield" else "checkpoint"
@@ -36,7 +36,7 @@ private def operation {n : Nat} {functions : List Signature} {m : Nat}
   | .unary .not value => "not " ++ atom names value
   | .binary operator left right =>
       let name : Format := match operator with
-        | .add => "add" | .sub => "sub" | .mul => "mul" | .le => "le"
+        | .add => "add" | .sub => "sub" | .mul => "mul" | .min => "min" | .max => "max" | .le => "le"
         | .lt => "lt" | .eq => "eq" | .beq => "beq"
       name ++ " " ++ tuple [atom names left, atom names right]
   | .call callee args => "call @" ++ toString callee.index.val ++ values names args
@@ -51,6 +51,8 @@ private def operation {n : Nat} {functions : List Signature} {m : Nat}
   | .project layout value =>
       "project " ++ layout.constructor.toString ++ " " ++ atom names value
   | .promote type value => "promote " ++ type.format ++ " " ++ atom names value
+  | .scoreGet key => "score.read " ++ key.format
+  | .scoreSet key v => "score.write " ++ key.format ++ " " ++ atom names v
   | .rootGet root => "root.get " ++ root.name.toString
   | .rootSet root args => "root.set " ++ root.name.toString ++ " " ++ values names args
   | .refNew layout args => "ref.new " ++ layout.type.format ++ " " ++ values names args

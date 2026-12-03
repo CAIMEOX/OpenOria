@@ -35,10 +35,12 @@ import Oria.Proofs.Compiler
 import Oria.Proofs.ContFormat
 import Oria.Proofs.ContOptimize
 import Oria.Proofs.Fixtures.Tasks
+import Oria.Proofs.Fixtures.ScoreTables
 import Oria.Proofs.TaskBudget
 import Oria.Proofs.Tasks
 import Oria.Proofs.ContScopedSemantics
 import Oria.Proofs.Verification
+import Oria.Proofs.ScoreVerification
 import Oria.Proofs.ContScopedSupport
 import Oria.Proofs.ContScopedSyntax
 import Oria.Proofs.DatapackSpec
@@ -97,6 +99,7 @@ import Oria.Proofs.Components
 import Oria.Proofs.WordLower
 import Oria.Proofs.WordSemantics
 import Oria.Proofs.Resource
+import Oria.Proofs.DatapackResources
 import Oria.Proofs.Scope
 import Oria.Proofs.SourceTypes
 import Oria.Proofs.StdCommandArg

@@ -11,7 +11,7 @@ open Oria.IR Oria.IR.Machine
    demand analysis and scoped substitutions. Machine division exposes failure as an
    ordinary result word; discarding both words discards the whole scalar computation. -/
 private def discardable {f : List IR.Machine.Signature} {n m : Nat} : Op f n m → Bool
-  | .unary .. | .binary .. | .division .. | .allocate .. | .tag .. | .project .. => true
+  | .scoreGet .. | .unary .. | .binary .. | .divRem .. | .allocate .. | .tag .. | .project .. => true
   | _ => false
 
 /-- Canonical padding gives all unobserved return channels the same representation. -/

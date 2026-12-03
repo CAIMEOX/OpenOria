@@ -51,7 +51,7 @@ public def outputs {s : Oria.Program.ClosedProgram} {n m : Nat}
     (p : IR.Machine.Program s) (info : Info p) : Op (signatures p.table s) n m → BitVec m
   | .unary .not _ => 1
   | .binary .le _ _ | .binary .lt _ _ | .binary .eq _ _ | .binary .beq _ _ => 1
-  | .command _ | .division _ _ => 1
+  | .command _ | .divRem .. => 1
   | .call ref _ => ref.typeCorrect ▸ (functionInfo p info ref.index).result
   | _ => 0
 

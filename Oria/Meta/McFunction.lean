@@ -176,6 +176,47 @@ private def addCallEquation (callName : Name) (type : Expr) (ref : Expr) : CoreM
   addDocStringCore name "The named call's logical result under the current model's callee contract."
   MetaM.run' <| addSimpTheorem simpExtension name true false .global 1000
 
+private initialize forwards : TagDeclarationExtension ← mkTagDeclarationExtension
+
+private def emitCall (decl : Name) (ty : Expr) (shape : Shape) : CoreM Unit := do
+  let (signatureName, refName, callName) := generatedNames decl
+  addDefinition signatureName q(Signature) shape.signature .abbrev
+  let sig : Q(Signature) := mkConst signatureName
+  addDefinition refName q(DeclRef $sig) q(⟨.named $decl⟩ : DeclRef $sig)
+  let bodyName := mkPrivateName (← getEnv) (callName ++ `body)
+  withoutExporting do
+    addDefinition bodyName ty shape.callValue
+  addDefinition callName ty (mkConst bodyName)
+  modifyEnv (exposeIRForMeta · callName)
+  addCallEquation callName ty (mkConst refName)
+
+private def reserveSignature (decl : Name) (attr : Syntax) (kind : AttributeKind) : CoreM Unit := do
+  Attribute.Builtin.ensureNoArgs attr
+  unless kind == .global do throwErrorAt attr "a forward signature is global"
+  let .str name "sourceSignature" := decl | throwErrorAt attr "expected a named function signature"
+  let .defnInfo info ← getConstInfo decl | throwErrorAt attr "expected a closed source function type"
+  unless info.levelParams.isEmpty do throwErrorAt attr "expected a monomorphic source signature"
+  let (s, r, c) := generatedNames name
+  for n in [name, s, r, c, c ++ `denote] do
+    if (← getEnv).contains n then throwErrorAt attr "declaration `{n}` already exists"
+  let shape ← MetaM.run' <| analyze (mkConst r) info.value
+  emitCall name info.value shape
+  modifyEnv fun env => forwards.tag env r
+
+initialize registerBuiltinAttribute {
+  name := `mcfunction_forward
+  descr := "Reserve the typed call of a source signature."
+  applicationTime := .afterCompilation
+  add := reserveSignature
+}
+
+/-- Declare the full Lean signature of a later attributed definition. Its typed call
+is available immediately; dependency linking requires the definition's actual recipe. -/
+macro priv:("private ")? "mcfunction_signature " id:ident " : " ty:term : command => do
+  let signature := mkIdentFrom id (id.getId ++ `sourceSignature)
+  if priv.isSome then `(@[mcfunction_forward] private abbrev $signature : Type := $ty)
+  else `(@[mcfunction_forward] public abbrev $signature : Type := $ty)
+
 private def addMcFunction
     (decl : Name) (attr : Syntax) (kind : AttributeKind) : CoreM Unit := do
   Attribute.Builtin.ensureNoArgs attr
@@ -197,7 +238,13 @@ private def addMcFunction
       throwErrorAt attr "mcfunction declarations must be safe definitions"
   let (signatureName, refName, callName) := generatedNames decl
   let recipeName := decl ++ `recipe
-  for name in [signatureName, refName, callName, recipeName, callName ++ `denote] do
+  let reserved := forwards.isTagged env refName
+  if reserved then
+    unless (env.getModuleIdxFor? refName).isNone do throwErrorAt attr "complete the forward signature in its defining module"
+    let sameType ← MetaM.run' <| isDefEq (← getConstInfo callName).type info.type
+    unless sameType do throwErrorAt attr "definition of `{decl}` must have the declared Lean type{indentExpr (← getConstInfo callName).type}"
+  let callNames := if reserved then [] else [signatureName, refName, callName, callName ++ `denote]
+  for name in recipeName :: (decl ++ `defined) :: callNames do
     if env.contains name then
       throwErrorAt attr "generated mcfunction declaration `{name}` already exists"
   let shape ← MetaM.run' <| analyze (mkConst refName) info.type
@@ -219,18 +266,16 @@ private def addMcFunction
     match ObjectRegistry.checkPersistent (← getEnv)
         elaborated.definition.dependencies.persistentTypes.toArray with
     | .ok () => pure ()
-    | .error diagnostic => throwErrorAt attr "{repr diagnostic}"
-    addDefinition signatureName q(Signature) shape.signature .abbrev
-    let sig : Q(Signature) := mkConst signatureName
-    addDefinition refName q(DeclRef $sig) q(⟨.named $decl⟩ : DeclRef $sig)
-    let bodyName := mkPrivateName (← getEnv) (callName ++ `body)
-    withoutExporting do
-      addDefinition bodyName info.type shape.callValue
-    addDefinition callName info.type (mkConst bodyName)
-    modifyEnv (exposeIRForMeta · callName)
+    | .error diagnostic => throwErrorAt attr "{diagnostic}"
+    unless reserved do emitCall decl info.type shape
     addDefinition recipeName q(McFunction.Internal.Recipe) recipeValue
     addDocStringCore recipeName "The sealed source definition shared by compilation and program verification."
-    addCallEquation callName info.type (mkConst refName)
+    let (claim, witness) ← MetaM.run' do
+      let claim ← mkAppM ``Verification.Defines #[mkConst recipeName, mkConst refName, mkConst decl]
+      let witness ← mkAppM ``Verification.Defines.capture #[toExpr decl, mkConst decl]
+      return (claim, witness)
+    addDecl (.thmDecl {name := decl ++ `defined, levelParams := [], type := claim, value := witness})
+    addDocStringCore (decl ++ `defined) "The compiler recipe associates this name and signature with its source builder."
     setEnv <| McFunctionRegistry.insert (← getEnv) decl {
       signature := elaborated.signature
       signatureName

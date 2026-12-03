@@ -55,45 +55,63 @@ private def preserve {Γ : List ObjTy} {g : Grade} {a : ObjTy}
     (facts : Facts Γ) (op : Op Γ g a) : Step Γ g a :=
   ⟨op, facts, enter facts [a], none⟩
 
-private def step {Γ : List ObjTy} {g : Grade} {a : ObjTy}
-    (facts : Facts Γ) (op : Op Γ g a) : Step Γ g a :=
-  match op with
-  | op@(.copy value) => { preserve facts op with value := some value }
-  | op@(.unary ..) | op@(.binary ..) | op@(.division ..) | op@(.construct ..) => preserve facts op
-  | .memory (.nbt (.inspectRef root path numeric)) args =>
+private def independent {as : List ObjTy} {a : ObjTy} : IR.Nbt.Op as a → Bool
+  | .newRef .. | .inspectValue .. | .literal .. | .integer | .forget | .number => true
+  | _ => false
+
+private def nbtStep {Γ as : List ObjTy} {a : ObjTy} (facts : Facts Γ) :
+    (op : IR.Nbt.Op as a) → Args (Atom Γ) as → Step Γ op.grade a
+  | .inspectRef root path numeric, args =>
       let loc := Location.ofPath args root path
       let path := checkedPath facts loc path
       let next := establish (enter facts [.i32])
         (loc.rename ((Scope.Renaming.id Unit Γ).weaken .i32)) (some (numeric, .local .head))
       ⟨.memory (.nbt (.inspectRef root path numeric)) args, facts, next, known facts loc numeric⟩
-  | .memory (.nbt (.putRef root path value append)) args =>
+  | .putRef root path value append, args =>
       let loc := Location.ofPath args root path
       let failed := invalidate facts loc
       let next := establish failed loc (if append then none else writeValue args value)
       ⟨.memory (.nbt (.putRef root path value append)) args, failed, enter next [.unit], none⟩
-  | .memory (.nbt (.clearRef root path)) args =>
+  | .clearRef root path, args =>
       let loc := Location.ofPath args root path
       let failed := invalidate facts loc
       let next := establish failed loc (some (false, .i32 0))
       ⟨.memory (.nbt (.clearRef root path)) args, failed, enter next [.unit], none⟩
-  | .memory (.nbt (.copyRef dst path src selected append)) args =>
+  | .copyRef dst path src selected append, args =>
       let loc := Location.ofPath args dst path
       let source := Location.ofPath args src selected
       let failed := invalidate facts loc
       let value := if append then none else (known facts source true).map (true, ·)
       let next := establish failed loc value
       ⟨.memory (.nbt (.copyRef dst path src selected append)) args, failed, enter next [.unit], none⟩
-  | .memory (.nbt (.read mode (.reference root path))) args =>
+  | .read mode (.reference root path), args =>
       let loc := Location.ofPath args root path
       let path := checkedPath facts loc path
       let next := if mode == .one then establish facts loc else facts
       ⟨.memory (.nbt (.read mode (.reference root path))) args, facts, enter next [.nbt mode.tag], none⟩
-  | op@(.memory (.nbt (.newRef ..)) _)
-  | op@(.memory (.nbt (.inspectValue ..)) _)
-  | op@(.memory (.nbt (.literal ..)) _)
-  | op@(.memory (.nbt .integer) _)
-  | op@(.memory (.nbt .forget) _)
-  | op@(.memory (.nbt .number) _) => preserve facts op
+  | op, args => preserve (if independent op then facts else []) (.memory (.nbt op) args)
+
+private def memoryStep {Γ as : List ObjTy} {g : Grade} {a : ObjTy} (facts : Facts Γ) :
+    MemoryOp g as a → Args (Atom Γ) as → Step Γ g a
+  | .scoreRead (mode := mode) s, .nil => match mode with
+    | .constant => {preserve facts (.memory (.scoreRead s) .nil) with value := some (.i32 s.value)}
+    | .mutable =>
+      let loc : Location Γ := ⟨.score s.key, []⟩
+      let next := establish (enter facts [.i32]) ⟨.score s.key, []⟩ (some (true, .local .head))
+      ⟨.memory (.scoreRead s) .nil, facts, next, known facts loc true⟩
+  | .scoreWrite s, .cons x .nil =>
+    let loc : Location Γ := ⟨.score s.key, []⟩
+    let updated := establish (invalidate facts loc) loc (some (true, x))
+    ⟨.memory (.scoreWrite s) (.cons x .nil), facts, enter updated [.unit], none⟩
+  | .nbt op, xs => nbtStep facts op xs
+  | op, xs => preserve [] (.memory op xs)
+
+private def step {Γ : List ObjTy} {g : Grade} {a : ObjTy}
+    (facts : Facts Γ) (op : Op Γ g a) : Step Γ g a :=
+  match op with
+  | op@(.copy value) => { preserve facts op with value := some value }
+  | op@(.unary ..) | op@(.binary ..) | op@(.divRem ..) | op@(.construct ..) => preserve facts op
+  | .memory m xs => memoryStep facts m xs
   | op => preserve [] op
 
 mutual
@@ -126,10 +144,10 @@ mutual
         .cons ref (simplify (lift σ fields) (enter facts fields) body) (simplifyArms σ facts rest)
 end
 
-/-- Forward owned-document scalar reads and carry established selection checks into Machine.
+/-- Forward owned score and document reads and carry established selection checks into Machine.
 Calls, external commands, suspension, and join bodies start a fresh memory-fact scope. -/
 public def run {sig : Signature} (definition : Def sig) : Def sig :=
-  if sig.grade.eff &&& (Eff.memoryRead ||| Eff.memoryWrite) == Eff.none then definition
+  if sig.grade.eff &&& (Eff.memoryRead ||| Eff.memoryWrite ||| Eff.scoreboardRead) == Eff.none then definition
   else Def.build fun _ => simplify (identity sig.args) [] definition.computation
 
 end Oria.Optimize.Memory

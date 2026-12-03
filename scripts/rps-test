@@ -10,7 +10,8 @@ case "$mode" in
   --tasks) main_class=oria.integration.TaskAcceptance ;;
   --merge-sort) main_class=oria.integration.MergeSortAcceptance ;;
   --globals) main_class=oria.integration.GlobalNbtAcceptance ;;
-  *) echo "usage: scripts/rps-test [--admin|--language|--tasks|--merge-sort|--globals]" >&2; exit 2 ;;
+  --scores) main_class=oria.integration.ScoreTableAcceptance ;;
+  *) echo "usage: scripts/rps-test [--admin|--language|--tasks|--merge-sort|--globals|--scores]" >&2; exit 2 ;;
 esac
 java_bin="${ORIA_JAVA:-/opt/homebrew/opt/openjdk@25/bin/java}"
 javac_bin="${java_bin%/java}/javac"
@@ -35,6 +36,8 @@ elif [[ "$mode" == --merge-sort ]]; then
   lake build oria-merge-sort typed-nbt-artifact-test
 elif [[ "$mode" == --globals ]]; then
   lake build global-nbt-artifact-test
+elif [[ "$mode" == --scores ]]; then
+  lake build score-table-artifact-test
 else
   lake build oria-rps rps-artifact-test scoreboard-artifact-test command-arguments-artifact-test entity-command-artifact-test presentation-artifact-test batch-artifact-test generation-artifact-test utility-artifact-test
 fi
@@ -65,6 +68,10 @@ elif [[ "$mode" == --globals ]]; then
   .lake/build/bin/global-nbt-artifact-test "$run/packs/globals-stack" stack
   .lake/build/bin/global-nbt-artifact-test "$run/packs/globals-managed" managed
   .lake/build/bin/global-nbt-artifact-test "$run/packs/globals-relocated" relocated
+elif [[ "$mode" == --scores ]]; then
+  for budget in 128 8 6; do
+    .lake/build/bin/score-table-artifact-test "$run/packs/scores-$budget" "$budget"
+  done
 else
   .lake/build/bin/rps-artifact-test "$run/packs/acceptance"
   .lake/build/bin/oria-rps "$run/packs/game"
@@ -84,8 +91,9 @@ fi
   integration/rps/ItemContentAcceptance.java integration/rps/BlockContentAcceptance.java \
   integration/rps/ExecutionAcceptance.java integration/rps/GenerationAcceptance.java \
   integration/rps/UtilityAcceptance.java integration/rps/AdminAcceptance.java \
-  integration/rps/LanguageAcceptance.java integration/rps/TaskAcceptance.java \
-  integration/rps/MergeSortAcceptance.java integration/rps/GlobalNbtAcceptance.java
+  integration/rps/LanguageAcceptance.java integration/rps/StoreReceipts.java integration/rps/TaskAcceptance.java \
+  integration/rps/MergeSortAcceptance.java integration/rps/GlobalNbtAcceptance.java \
+  integration/rps/ScoreTableAcceptance.java
 echo "Command GameTest artifacts ($mode): $run"
 cd "$run"
 if ! "$java_bin" -cp "$run/classes:$classpath" "$main_class" \
@@ -98,7 +106,7 @@ if rg -q 'Failed to load function' "$run/server.log"; then
   rg 'Failed to load function' "$run/server.log"
   exit 1
 fi
-if [[ "$mode" == --tasks || "$mode" == --merge-sort || "$mode" == --globals ]] && rg -q 'Command execution stopped due to limit' "$run/server.log"; then
+if [[ "$mode" == --tasks || "$mode" == --merge-sort || "$mode" == --globals || "$mode" == --scores ]] && rg -q 'Command execution stopped due to limit' "$run/server.log"; then
   rg 'Command execution stopped due to limit' "$run/server.log"
   exit 1
 fi

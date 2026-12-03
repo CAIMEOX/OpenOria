@@ -1,6 +1,7 @@
 module
 
 public import Oria.IR.Common.Reference
+public import Oria.IR.Common.Score
 public import Oria.IR.Common.Nbt
 public import Oria.Effect.Labels
 
@@ -31,6 +32,8 @@ end RootRef
 /-- Arena and persistent memory operations, with their complete operand telescope and exact grade. -/
 public inductive MemoryOp : Grade → List ObjTy → ObjTy → Type where
   | nbt {as : List ObjTy} {a : ObjTy} : (op : Nbt.Op as a) → MemoryOp op.grade as a
+  | scoreRead {mode : Oria.Score.Access} : Score.Slot mode → MemoryOp (Oria.Score.readGrade mode) [] .i32
+  | scoreWrite : Score.Slot .mutable → MemoryOp Oria.Score.writeGrade [.i32] .unit
   | persist {a : ObjTy} : MemoryOp Persistent.allocGrade [a] a
   | rootGet {a : ObjTy} : RootRef a → MemoryOp Persistent.readGrade [] a
   | rootSet {a : ObjTy} : RootRef a → MemoryOp Persistent.writeGrade [a] .unit

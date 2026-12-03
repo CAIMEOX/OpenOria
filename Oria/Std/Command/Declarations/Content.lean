@@ -17,6 +17,7 @@ open Oria.Command (ArgCodec)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.scoreboardWrite ||| Eff.random ||| Eff.hud ||| Eff.sound
   } := {
     key := `minecraft.std.giveItems
+    cost := none
     template := .positional ["give"] }
 
 /-- Clear matching items without a maximum count. -/
@@ -26,6 +27,7 @@ open Oria.Command (ArgCodec)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.scoreboardWrite ||| Eff.random ||| Eff.hud ||| Eff.sound
   } := {
     key := `minecraft.std.clearItems
+    cost := none
     template := .positional ["clear"] }
 
 /-- Clear matching items or count them with limit zero. -/
@@ -35,6 +37,7 @@ open Oria.Command (ArgCodec)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.scoreboardWrite ||| Eff.random ||| Eff.hud ||| Eff.sound
   } := {
     key := `minecraft.std.clearItemsLimit
+    cost := none
     template := .positional ["clear"] }
 
 /-- Distribute source stacks over selected inventory slots. -/
@@ -44,6 +47,7 @@ open Oria.Command (ArgCodec)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.scoreboardWrite ||| Eff.random ||| Eff.hud ||| Eff.sound
   } := {
     key := `minecraft.std.transferItems
+    cost := none
     template := .positional ["item"] }
 
 /-- Apply an item modifier to selected slots. -/
@@ -53,6 +57,7 @@ open Oria.Command (ArgCodec)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.scoreboardWrite ||| Eff.random ||| Eff.hud ||| Eff.sound
   } := {
     key := `minecraft.std.modifyItems
+    cost := none
     template := .positional ["item", "modify"] }
 
 /-- Evaluate and distribute native loot. -/
@@ -62,6 +67,7 @@ open Oria.Command (ArgCodec)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.scoreboardWrite ||| Eff.random ||| Eff.hud ||| Eff.sound
   } := {
     key := `minecraft.std.lootItems
+    cost := none
     template := .positional ["loot"] }
 
 /-- Place one block and optional block-entity data. -/
@@ -71,6 +77,7 @@ open Oria.Command (ArgCodec)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.scoreboardWrite ||| Eff.random ||| Eff.hud ||| Eff.sound
   } := {
     key := `minecraft.std.setBlock
+    cost := none
     template := .positional ["setblock"] }
 
 /-- Fill or filter an inclusive region. -/
@@ -80,6 +87,7 @@ open Oria.Command (ArgCodec)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.scoreboardWrite ||| Eff.random ||| Eff.hud ||| Eff.sound
   } := {
     key := `minecraft.std.fillBlocks
+    cost := none
     template := .positional ["fill"] }
 
 /-- Clone blocks with native dimension, filter, and mode settings. -/
@@ -89,6 +97,7 @@ open Oria.Command (ArgCodec)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.scoreboardWrite ||| Eff.random ||| Eff.hud ||| Eff.sound
   } := {
     key := `minecraft.std.cloneBlocks
+    cost := none
     template := .positional ["clone"] }
 
 /-- Item, inventory, loot, and block command declarations. -/

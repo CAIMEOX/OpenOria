@@ -88,8 +88,10 @@ private def formatOp {Γ : List ObjTy} {g : Grade} {a : ObjTy} (names : Names Γ
       application "sub" [formatAtom names left, formatAtom names right]
   | .binary .mul left right =>
       application "mul" [formatAtom names left, formatAtom names right]
-  | .division left right =>
-      application "div" [formatAtom names left, formatAtom names right]
+  | .binary .min left right => application "min" [formatAtom names left, formatAtom names right]
+  | .binary .max left right => application "max" [formatAtom names left, formatAtom names right]
+  | .divRem op left right =>
+      application (if op == .quotient then "div" else "mod") [formatAtom names left, formatAtom names right]
   | .binary .le left right =>
       application "le" [formatAtom names left, formatAtom names right]
   | .binary .lt left right => application "lt" [formatAtom names left, formatAtom names right]

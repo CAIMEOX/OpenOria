@@ -81,16 +81,46 @@ namespace Outcome
 
 end Outcome
 
+/-- A line either continues its frame or cuts it off. In each case a native result
+callback may be absent; a delivered failure carries the concrete pair (false, 0). -/
 public inductive Flow where
-  | next : Outcome → Flow
-  | returned : Outcome → Flow
+  | next : Option Outcome → Flow
+  | returned : Option Outcome → Flow
 
-namespace Flow
+/-- The receipt, if any, produced by this line or explicitly returned from a frame. -/
+@[expose] public def Flow.receipt : Flow → Option Outcome
+  | .next r | .returned r => r
 
-@[expose] public def outcome : Flow → Outcome
-  | .next outcome | .returned outcome => outcome
+/-- The return modifier discards the current frame's remaining commands before it
+dispatches its inner command. -/
+public inductive ChainMode where
+  | ordinary
+  | returning
 
-end Flow
+/-- Forward a frame receipt in tail position, otherwise resume the caller's next line. -/
+@[expose] public def ChainMode.finish (mode : ChainMode) (o : Option Outcome) : Flow :=
+  match mode with | .ordinary => .next o | .returning => .returned o
+
+/-- An empty execution chain runs no source callback. In return mode vanilla queues
+the frame's failure fallback. -/
+@[expose] public def ChainMode.empty : ChainMode → Flow
+  | .ordinary => .next none
+  | .returning => .returned (some .failed)
+
+/-- Command-source callbacks run after each executor, including each individual fork,
+with the score and storage state at the time of delivery. -/
+public abbrev Callback (Scores Storage : Type) := Outcome → Scores → Storage → Scores × Storage
+
+namespace Callback
+
+/-- An undecorated command source preserves the scores and storage at delivery. -/
+@[expose] public def ignore {S T : Type} : Callback S T := fun _ s t => (s, t)
+
+/-- Vanilla chains an outer store before the inner store, even when the targets alias. -/
+@[expose] public def seq {S T : Type} (first second : Callback S T) : Callback S T :=
+  fun o s t => let (s, t) := first o s t; second o s t
+
+end Callback
 
 public structure PrimitiveResult (S Trace : Type) where
   state : S
@@ -100,8 +130,21 @@ public structure PrimitiveResult (S Trace : Type) where
 public structure ExternalResult (Scores Storage Trace : Type) where
   scores : Scores
   storage : Storage
-  outcome : Outcome
+  flow : Flow
   trace : Array Trace
+
+/-- Report one external executor's native result through its current source callbacks. -/
+@[expose] public def ExternalResult.deliver {S T E : Type} (mode : ChainMode) (cb : Callback S T)
+    (s : S) (t : T) (o : Outcome) (trace : Array E) : ExternalResult S T E :=
+  let (s, t) := cb o s t
+  ⟨s, t, mode.finish (some o), trace⟩
+
+/-- A fixed executor produces one receipt from its operation, then runs the source's
+callbacks. Changing the capture mode or destinations preserves the primitive operation. -/
+@[expose] public def SingleReceipt {S T E : Type}
+    (run : ChainMode → Callback S T → ExternalResult S T E) : Prop :=
+  ∃ (s : S) (t : T) (o : Outcome) (trace : Array E), ∀ mode cb,
+    run mode cb = ExternalResult.deliver mode cb s t o trace
 
 public structure OperationResult where
   target : Option Int32
@@ -123,11 +166,9 @@ public structure OperationResult where
       | none => ⟨some left, some right, .failed⟩
       | some value => ⟨some value, some right, .succeeded value⟩
   | .modulo =>
-      match Oria.I32.divide left right with
+      match Oria.I32.modulo left right with
       | none => ⟨some left, some right, .failed⟩
-      | some quotient =>
-          let value := left - quotient * right
-          ⟨some value, some right, .succeeded value⟩
+      | some value => ⟨some value, some right, .succeeded value⟩
   | .assign => ⟨some right, some right, .succeeded right⟩
   | .add => ⟨some (left + right), some right, .succeeded (left + right)⟩
   | .subtract => ⟨some (left - right), some right, .succeeded (left - right)⟩
@@ -174,26 +215,31 @@ public structure Model where
   scoreboard : Scoreboard → Scores → PrimitiveResult Scores Trace
   /-- External NBT primitive oracle; target simulation supplies its compatibility theorem. -/
   data : DataCommand → Storage → PrimitiveResult Storage Trace
+  /-- Open command oracles deliver to the supplied callback at each native execution. -/
   invoke : {mode : Mode} → {sig : Command.Signature} →
-    Invocation mode sig → ModeEnv mode → Scores → Storage →
+    Invocation mode sig → ModeEnv mode → ChainMode → Callback Scores Storage → Scores → Storage →
       ExternalResult Scores Storage Trace
-  native : {mode : Mode} → FragmentInvocation mode → ModeEnv mode → Scores → Storage →
-      ExternalResult Scores Storage Trace
-  schedule : FunctionRef .plain → Scores → Storage → ExternalResult Scores Storage Trace
+  native : {mode : Mode} → FragmentInvocation mode → ModeEnv mode → ChainMode → Callback Scores Storage →
+    Scores → Storage → ExternalResult Scores Storage Trace
+  schedule : FunctionRef .plain → ChainMode → Callback Scores Storage → Scores → Storage → ExternalResult Scores Storage Trace
   commandLimit : Scores → PrimitiveResult Scores Trace
-  execute : {mode : Mode} → FragmentInvocation mode → ModeEnv mode →
-    (Scores → Storage → Option (ExternalResult Scores Storage Trace)) →
+  /-- The traversal invokes its continuation with each surviving source's callbacks,
+  threading the resulting state from one execution to the next. An empty traversal
+  returns the flow of {lit}`ChainMode.empty`. -/
+  execute : {mode : Mode} → FragmentInvocation mode → ModeEnv mode → ChainMode → Callback Scores Storage →
+    (ChainMode → Callback Scores Storage → Scores → Storage → Option (ExternalResult Scores Storage Trace)) →
     Scores → Storage → Option (ExternalResult Scores Storage Trace)
   condition : ScoreCondition → Scores → Bool
   storeScore : Score → Int32 → Scores → Scores
   storeStorage : StoragePath → Int32 → Storage → Storage
   decodeMacro : {schema : MacroSchema} →
     MacroSource schema → Storage → Option (MacroEnv schema)
+  /-- Brigadier can reject an expanded macro line even after its fields decode. -/
+  macroValid : {schema : MacroSchema} → FunctionRef (.macro schema) → MacroEnv schema → Bool
   macroField? : {schema : MacroSchema} →
     (source : MacroSource schema) →
     (position : Fin schema.fields.length) →
     Storage → Option (MacroValue (schema.fields.get position))
-  emptyFunction : Outcome
 
 @[expose] public def macroParameterPath {schema : MacroSchema}
     (source : MacroSource schema)
@@ -229,6 +275,12 @@ public structure Model where
 
 /-- Observable equations required of a DP121 command model. -/
 public structure LawfulModel (model : Model) : Prop where
+  /-- Catalog invocations with a recognized executor share its delivery contract. -/
+  invokeReceipt : ∀ {mode sig} (i : Invocation mode sig) env s t, Piece.singleReceipt i.pieces →
+    SingleReceipt (fun chain cb => model.invoke i env chain cb s t)
+  /-- Compiler-owned fragments use the same terminal evidence as catalog invocations. -/
+  nativeReceipt : ∀ {mode} (i : FragmentInvocation mode) env s t, Piece.singleReceipt i.pieces →
+    SingleReceipt (fun chain cb => model.native i env chain cb s t)
   scoreImpliesObjective : ∀ score scores value,
     model.score? score scores = some value →
       model.objectiveExists score.objective scores = true
@@ -403,151 +455,133 @@ end State
   | .positive => condition
   | .negative => !condition
 
-@[expose] public def State.store
-    (model : Model)
-    (kind : StoreKind)
-    (target : StoreTarget)
-    (outcome : Outcome)
-    (state : State model) : State model :=
-  let value := Oria.Target.DP121.Semantics.StoreKind.value kind outcome
+/-- The state update installed by a single store modifier. -/
+@[expose] public def Model.storeCallback (model : Model) (kind : StoreKind) (target : StoreTarget) :
+    Callback model.Scores model.Storage := fun o scores storage =>
+  let v := Oria.Target.DP121.Semantics.StoreKind.value kind o
   match target with
-  | .score score => { state with scores := model.storeScore score value state.scores }
-  | .storageI32 path =>
-      { state with storage := model.storeStorage path value state.storage }
+  | .score score => (model.storeScore score v scores, storage)
+  | .storageI32 path => (scores, model.storeStorage path v storage)
+
+/-- Publish to the source callbacks without changing the current frame's control flow. -/
+@[expose] public def State.notify {model : Model} (state : State model)
+    (cb : Callback model.Scores model.Storage) (o : Outcome) : State model :=
+  let (scores, storage) := cb o state.scores state.storage
+  {state with scores, storage}
+
+/-- An executor delivers to its source and finishes in the requested return mode. -/
+@[expose] public def State.deliver {model : Model} (state : State model) (mode : ChainMode)
+    (cb : Callback model.Scores model.Storage) (o : Outcome) : Result model :=
+  ⟨state.notify cb o, mode.finish (some o)⟩
+
+/-- A natural fallthrough invokes the return-chain fallback only. A frame already
+discarded by a failing macro instantiation supplies no frame receipt to its caller. -/
+@[expose] public def Result.fromCall {model : Model} (mode : ChainMode)
+    (cb : Callback model.Scores model.Storage) (result : Result model) : Result model :=
+  match result.flow with
+  | .returned (some o) => result.state.deliver mode cb o
+  | .returned none => ⟨result.state, mode.finish none⟩
+  | .next _ => ⟨result.state, mode.empty⟩
 
 mutual
-  /-- Evaluate one typed DP121 command within its already-decoded macro environment. -/
-  @[expose] public def evalCommand {mode : Mode}
-      (model : Model)
-      (code : Code)
-      (fuel : Nat)
-      (env : ModeEnv mode)
-      (state : State model)
-      (command : Command mode) : Option (Result model) :=
+  /-- Execute one command with its Brigadier source callback and frame return mode.
+  The option surrounding the result is interpreter fuel; missing native callbacks
+  are represented inside {lit}`Flow`. -/
+  @[expose] public def evalWith {mode : Mode} (model : Model) (code : Code) (fuel : Nat)
+      (env : ModeEnv mode) (state : State model) (command : Command mode) (chain : ChainMode)
+      (cb : Callback model.Scores model.Storage) : Option (Result model) :=
     match fuel with
     | 0 => none
     | fuel + 1 =>
-        match command with
-        | .scoreboard command =>
-            let result := model.scoreboard command state.scores
-            some ⟨state.applyScore result, .next result.outcome⟩
-        | .commandLimit =>
-            let result := model.commandLimit state.scores
-            some ⟨state.applyScore result, .next result.outcome⟩
-        | .schedule ref =>
-            let result := model.schedule ref state.scores state.storage
-            some ⟨state.applyExternal result, .next result.outcome⟩
-        | .data command =>
-            let result := model.data (dataCommand env command) state.storage
-            some ⟨state.applyData result, .next result.outcome⟩
-        | .invoke invocation =>
-            let result := model.invoke invocation env state.scores state.storage
-            some ⟨state.applyExternal result, .next result.outcome⟩
-        | .native invocation =>
-            let result := model.native invocation env state.scores state.storage
-            some ⟨state.applyExternal result, .next result.outcome⟩
-        | .execute chain callee => do
-            let result ← model.execute chain env (fun scores storage => do
-              let result ← evalBody model code fuel (kind := .plain) ()
-                ⟨scores, storage, #[]⟩ (code.body callee)
-              pure ⟨result.state.scores, result.state.storage,
-                result.flow.outcome, result.state.trace⟩) state.scores state.storage
-            pure ⟨state.applyExternal result, .next result.outcome⟩
-        | .function callee =>
-            match evalBody model code fuel (kind := .plain) () state (code.body callee) with
-            | none => none
-            | some result => some ⟨result.state, .next result.flow.outcome⟩
-        | .functionWithStorage callee source =>
-            match model.decodeMacro source state.storage with
-            | none => some ⟨state, .next .failed⟩
-            | some macroEnv =>
-                match evalBody model code fuel (kind := .macro _) macroEnv state
-                    (code.body callee) with
-                | none => none
-                | some result => some ⟨result.state, .next result.flow.outcome⟩
-        | .when polarity condition inner =>
-            if Oria.Target.DP121.Semantics.Polarity.accepts polarity
-                (model.condition condition state.scores) then
-              evalCommand model code fuel env state inner
-            else
-              some ⟨state, .next .failed⟩
-        | .store kind target inner =>
-            match evalCommand model code fuel env state inner with
-            | none => none
-            | some result =>
-                some ⟨State.store model kind target result.flow.outcome result.state,
-                  result.flow⟩
-        | .returnValue value => some ⟨state, .returned (.succeeded value)⟩
-        | .returnFail => some ⟨state, .returned .failed⟩
-        | .returnRun inner =>
-            match evalCommand model code fuel env state inner with
-            | none => none
-            | some result => some ⟨result.state, .returned result.flow.outcome⟩
+      match command with
+      | .scoreboard c =>
+        let r := model.scoreboard c state.scores
+        some ((state.applyScore r).deliver chain cb r.outcome)
+      | .commandLimit =>
+        let r := model.commandLimit state.scores
+        some ((state.applyScore r).deliver chain cb r.outcome)
+      | .data c =>
+        let r := model.data (dataCommand env c) state.storage
+        some ((state.applyData r).deliver chain cb r.outcome)
+      | .schedule f =>
+        let r := model.schedule f chain cb state.scores state.storage
+        some ⟨state.applyExternal r, r.flow⟩
+      | .invoke i =>
+        let r := model.invoke i env chain cb state.scores state.storage
+        some ⟨state.applyExternal r, r.flow⟩
+      | .native i =>
+        let r := model.native i env chain cb state.scores state.storage
+        some ⟨state.applyExternal r, r.flow⟩
+      | .execute scope f => do
+        let r ← model.execute scope env chain cb (fun mode callback scores storage => do
+          let r ← evalBody model code fuel (kind := .plain) () ⟨scores, storage, #[]⟩ (code.body f)
+          let r := r.fromCall mode callback
+          return ⟨r.state.scores, r.state.storage, r.flow, r.state.trace⟩) state.scores state.storage
+        return ⟨state.applyExternal r, r.flow⟩
+      | .function f => do
+        let r ← evalBody model code fuel (kind := .plain) () state (code.body f)
+        return r.fromCall chain cb
+      | .functionWithStorage f source =>
+        match (model.decodeMacro source state.storage).filter (model.macroValid f) with
+        | none =>
+          let flow := match chain with | .ordinary => .next (some .failed) | .returning => .returned none
+          some ⟨state.notify cb .failed, flow⟩
+        | some args => do
+          let r ← evalBody model code fuel (kind := .macro _) args state (code.body f)
+          return r.fromCall chain cb
+      | .when pol c inner =>
+        if Oria.Target.DP121.Semantics.Polarity.accepts pol (model.condition c state.scores) then
+          evalWith model code fuel env state inner chain cb
+        else some ⟨state, chain.empty⟩
+      | .store kind target inner =>
+        evalWith model code fuel env state inner chain (cb.seq (model.storeCallback kind target))
+      | .returnValue n => some (state.deliver .returning cb (.succeeded n))
+      | .returnFail => some (state.deliver .returning cb .failed)
+      | .returnRun inner => evalWith model code fuel env state inner .returning cb
 
-  /-- Evaluate a complete function body in source order. -/
-  @[expose] public def evalBody {kind : FunctionKind}
-      (model : Model)
-      (code : Code)
-      (fuel : Nat)
-      (env : FunctionEnv kind)
-      (state : State model)
-      (body : FunctionBody kind) : Option (Result model) :=
+  /-- Evaluate one function frame. A function's ordinary commands do not publish
+  their receipts to its caller; a return instruction ends the frame. -/
+  @[expose] public def evalBody {kind : FunctionKind} (model : Model) (code : Code) (fuel : Nat)
+      (env : FunctionEnv kind) (state : State model) (body : FunctionBody kind) : Option (Result model) :=
     match fuel with
     | 0 => none
     | fuel + 1 =>
-        match body, env with
-        | .plain commands, () =>
-            evalPlainLines model code fuel commands.toList state model.emptyFunction
-        | .macro lines, macroEnv =>
-            evalMacroLines model code fuel lines.toList macroEnv state model.emptyFunction
+      match body, env with
+      | .plain commands, () => evalPlainLines model code fuel commands.toList state
+      | .macro lines, args => evalMacroLines model code fuel lines.toList args state
 
-  @[expose] public def evalPlainLines
-      (model : Model)
-      (code : Code)
-      (fuel : Nat)
-      (commands : List (Command .plain))
-      (state : State model)
-      (last : Outcome) : Option (Result model) :=
+  @[expose] public def evalPlainLines (model : Model) (code : Code) (fuel : Nat)
+      (commands : List (Command .plain)) (state : State model) : Option (Result model) :=
     match fuel with
     | 0 => none
     | fuel + 1 =>
-        match commands with
-        | [] => some ⟨state, .next last⟩
-        | command :: rest =>
-            match evalCommand model code fuel (mode := .plain) () state command with
-            | none => none
-            | some result =>
-                match result.flow with
-                | .returned outcome => some ⟨result.state, .next outcome⟩
-                | .next outcome =>
-                    evalPlainLines model code fuel rest result.state outcome
+      match commands with
+      | [] => some ⟨state, .next none⟩
+      | c :: cs => do
+        let r ← evalWith model code fuel (mode := .plain) () state c .ordinary .ignore
+        match r.flow with
+        | .returned _ => pure r
+        | .next _ => evalPlainLines model code fuel cs r.state
 
-  @[expose] public def evalMacroLines {schema : MacroSchema}
-      (model : Model)
-      (code : Code)
-      (fuel : Nat)
-      (lines : List (FunctionLine schema))
-      (env : MacroEnv schema)
-      (state : State model)
-      (last : Outcome) : Option (Result model) :=
+  @[expose] public def evalMacroLines {schema : MacroSchema} (model : Model) (code : Code) (fuel : Nat)
+      (lines : List (FunctionLine schema)) (env : MacroEnv schema) (state : State model) : Option (Result model) :=
     match fuel with
     | 0 => none
     | fuel + 1 =>
-        match lines with
-        | [] => some ⟨state, .next last⟩
-        | line :: rest =>
-            let evaluated := match line with
-              | .static command =>
-                  evalCommand model code fuel (mode := .plain) () state command
-              | .macro line =>
-                  evalCommand model code fuel (mode := .macro schema) env state line.command
-            match evaluated with
-            | none => none
-            | some result =>
-                match result.flow with
-                | .returned outcome => some ⟨result.state, .next outcome⟩
-                | .next outcome =>
-                    evalMacroLines model code fuel rest env result.state outcome
+      match lines with
+      | [] => some ⟨state, .next none⟩
+      | line :: rest => do
+        let r ← match line with
+          | .static c => evalWith model code fuel (mode := .plain) () state c .ordinary .ignore
+          | .macro l => evalWith model code fuel (mode := .macro schema) env state l.command .ordinary .ignore
+        match r.flow with
+        | .returned _ => pure r
+        | .next _ => evalMacroLines model code fuel rest env r.state
 end
+
+/-- Evaluate one native command with the initial single source. -/
+@[expose] public def evalCommand {mode : Mode} (model : Model) (code : Code) (fuel : Nat)
+    (env : ModeEnv mode) (state : State model) (command : Command mode) : Option (Result model) :=
+  evalWith model code fuel env state command .ordinary .ignore
 
 end Oria.Target.DP121.Semantics

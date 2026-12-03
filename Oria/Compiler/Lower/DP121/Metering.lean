@@ -1,6 +1,7 @@
 module
 
 public import Oria.Compiler.Lower.DP121.Emit
+public import Oria.Datapack.Report
 import Oria.Compiler.Lower.DP121.Cost
 import Oria.Compiler.Lower.DP121.Phase
 
@@ -18,6 +19,7 @@ public structure Metering where
   storage : ResourceId
   objective : Oria.Command.Objective
   budget : Nat
+  owners : Std.HashMap String Lean.Name := {}
 
 namespace Metering
 
@@ -36,8 +38,8 @@ private def amount (n : Nat) : Except Diagnostic Amount := do
   let x := Int32.ofNat n
   if h : 0 ≤ x then return ⟨x, h⟩ else throw (.invalidTask "negative task amount")
 
-private def score (p : Metering) (name : Oria.Command.SyntaxToken) : Score :=
-  ⟨.ofToken name, p.objective⟩
+private def score (p : Metering) (name : Oria.Command.SyntaxToken) (h : OrdinaryName name := by decide) : Score :=
+  ⟨.ofToken name h, p.objective⟩
 
 private def wake (p : Metering) (minimum : Int32) (budget margin : Amount) : PackedFunction :=
   let cap := score p "#task.cap"
@@ -58,36 +60,43 @@ private def wake (p : Metering) (minimum : Int32) (budget margin : Amount) : Pac
 
 /-- Meter the optimized command graph. Only the constant operands of the bootstrap
 depend on its own bound; its measured and emitted control flow are identical. -/
-public def finish (p : Metering) (defs : Array PackedFunction) : Except Diagnostic (Array PackedFunction) := do
+public def finish (p : Metering) (defs : Array PackedFunction) : Except Diagnostic (Array PackedFunction × Datapack.Report.Task) := do
   let budget ← amount p.budget
   let roots := p.regions.foldl (init := #[p.resume]) fun rs (entry, park) => (rs.push entry).push park
-  let costs ← Cost.bounds (defs.push (wake p 1 budget ⟨0, by decide⟩)) (cuts p) roots
+  let costs ← Cost.bounds (defs.push (wake p 1 budget ⟨0, by decide⟩)) (cuts p) roots p.owners
   let cost (r : FunctionRef .plain) : Except Diagnostic Nat :=
     costs[r.id.render]?.getDM (throw (.unresolvedTargetFunction r.id.render))
   let mut guards : Std.HashMap String (Array (Command .plain)) := {}
-  let mut required := 0
-  let mut reserve := 0
+  let mut regions : Array Datapack.Report.Region := #[]
+  let mut required := (0, p.resume)
+  let mut reserve := (0, p.resume)
   let fuel := score p "#task.fuel"
   for (entry, park) in p.regions do
     -- Taking the work path executes the condition and the debit; taking the
     -- parking path executes the condition. Leave one unit for the server queue
     -- to drain after the last executable, even at an exact budget boundary.
     let charge := (← cost entry) + 2
-    required := max required charge
-    reserve := max reserve ((← cost park) + 2)
+    if charge > required.1 then required := (charge, entry)
+    let parkCost := (← cost park) + 2
+    if parkCost > reserve.1 then reserve := (parkCost, park)
+    regions := regions.push ⟨entry.id.render, park.id.render, p.owners[entry.id.render]?, charge, parkCost⟩
     let n ← amount charge
     guards := guards.insert entry.id.render #[
       .when .negative (.matches fuel (.atLeast n.val)) (.returnRun (.function park)),
       .scoreboard (.remove fuel n.val n.property)]
-  let margin := (← cost p.resume) + reserve
-  let minimum := required + margin
-  if p.budget < minimum then throw (.taskBudgetTooSmall p.budget minimum)
+  let bound (r : FunctionRef .plain) (n : Nat) : TaskCharge := ⟨.physical r.id.render (p.owners.get? r.id.render), n⟩
+  let budgetInfo : TaskBudget := ⟨p.budget, bound p.resume (← cost p.resume), bound required.2 required.1, bound reserve.2 reserve.1⟩
+  let margin := budgetInfo.resume.cost + budgetInfo.park.cost
+  let minimum := budgetInfo.minimum
+  if p.budget < minimum then throw (.taskBudgetTooSmall budgetInfo)
   let metered := defs.map fun packed => match packed with
     | ⟨.plain, d⟩ => match guards[d.ref.id.render]?, d.body with
       | some guard, .plain body => ⟨.plain, {d with body := .plain (guard ++ body)}⟩
       | none, _ => packed
     | _ => packed
-  return metered.push (wake p (← amount minimum).val budget (← amount margin))
+  let profile : Datapack.Report.Task := ⟨p.budget, minimum, budgetInfo.resume.cost, required.1, reserve.1,
+    regions.qsort (fun x y => x.workCost > y.workCost || x.workCost == y.workCost && x.work < y.work)⟩
+  return (metered.push (wake p (← amount minimum).val budget (← amount margin)), profile)
 
 end Metering
 end Oria.Lower.DP121

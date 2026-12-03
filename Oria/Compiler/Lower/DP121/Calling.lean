@@ -18,9 +18,9 @@ public structure Context {source : Oria.Program.ClosedProgram} (program : Machin
 
 variable {source : Oria.Program.ClosedProgram} {program : Machine.Program source} {k : Nat}
 
-public def resultPlace {slots : Nat} (ctx : Context program k) : RegAlloc.Loc 2 slots → Place
+public def resultPlace {slots : Nat} (ctx : Context program k) (frame : Stack.Frame) : RegAlloc.Loc 2 slots → Place
   | .reg r => .score ctx.bank.results[r]
-  | .stack s => .storage (Stack.slot ctx.storage .current .result s.val)
+  | .stack s => .storage (Stack.slot ctx.storage frame .result s.val)
 
 /-- The callee frame owns spill words; its saved region protects this call site's caller. -/
 public def invoke (ctx : Context program k)

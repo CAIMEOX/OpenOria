@@ -1,7 +1,7 @@
 # Building datapacks with Lake
 
 Oria registers a `datapack` facet for modules, libraries, and packages. Lake builds the
-selected Lean modules, then exports the artifacts already checked by `@[datapack]`.
+selected Lean modules, then exports their pack declarations.
 Source imports determine the compilation dependencies. The exporter reads each module's
 own declarations, including private declarations.
 
@@ -84,6 +84,68 @@ The default is Deflate level 6. Use `ORIA_ZIP_COMPRESSION=store lake build :data
 for an uncompressed ZIP; the choice is part of Lake's build trace. Directory export
 requires only the Lean toolchain.
 
+## Native elaboration for large packs
+
+A consumer can load the native compiler for the module that declares its pack.
+Oria's shared library includes both the language and the datapack compiler. Lake
+builds the native targets on demand; other libraries can use regular Lean imports.
+For example, a dedicated pack library in a Lean lakefile can request:
+
+```lean
+lean_lib GamePack where
+  roots := #[`Game.Pack]
+  dynlibs := #[`@Qq/Qq:shared, `@oria/Oria:shared]
+```
+
+A large pack can instead register its closed `Datapack.Spec` with `@[datapack_spec]`.
+In that case ordinary elaboration checks the Lean declaration; the native exporter
+validates its full dependency graph and produces the artifact when the selected
+Lake facet runs. Use this form for a pack like RSA Lab whose ordinary builds check
+source theorems and whose release build needs the artifact only on disk.
+`@[datapack]` remains the form for programs that use `game.artifact` in Lean.
+
+Load Qq before Oria so that both sets of interpreter symbols are available. The
+shared libraries are build tools. The Minecraft ZIP contains the same function
+and resource bytes as the loose artifact. In the LinkTiles example this reduced
+the pack module's elaboration from 899 s to 37 s after dependencies were built.
+First-time native dependency compilation is additional.
+
+## Compile-time profiles
+
+```bash
+lake build +Game.Pack:datapackReport
+# Also available as Game:datapackReport and :datapackReport.
+```
+
+Profiles live in `.lake/build/datapack-reports/Game.Pack/`. Each declaration produces
+`<name>.report.txt` and `<name>.report.json`. The report facet has its own inventory and
+trace. It evaluates the registered specification in the import environment and runs
+`Datapack.compileWithReport`. Normal compilation projects the artifact from the same
+lowering without forcing the report's allocation and final-file census. `@[datapack]`
+quotes the rendered `Artifact` with `ToExpr`; the source `Spec`, including its Lean JSON
+values, is evaluated by the existing typed evaluator. Profiles stay outside compiled
+declaration constants, installable pack directories and ZIPs.
+
+The first table counts final public, internal plain and macro function files, command
+lines, JSON resources and UTF-8 bytes (file contents only). Source rows are ordered by
+physical command count then spill slots. A shared helper is counted once, under its
+surviving identity; a spliced body belongs to its final file. Bootstrap, runtime and
+routing functions without a source owner are counted in the separate runtime bucket.
+Saved words are static obligations across call sites, not an execution count.
+The task table orders yield-free regions by descending work charge and includes their
+park paths and reserves. Use these bounds to choose a slice budget, and native
+measurements to find the cost of a particular input.
+
+For an untagged specification or an alternative budget, invoke the exporter in
+the consumer's Lake environment (using the built `oria-export` executable):
+
+```bash
+lake env oria-export Game.Pack .lake/my-report --report --spec Game.game --register-budget 8
+```
+
+A directory or ZIP export can likewise select an explicit specification or budget.
+The default facets use each declaration's configured register budget.
+
 ## Selecting a build
 
 | Command | Selection |
@@ -120,7 +182,8 @@ explicitly. Lake's facets manage incremental output separately.
 
 `scripts/lake-test` builds an independent consumer package through the public Lake commands.
 It checks initial export, private declarations, cached builds, imported-definition changes,
-missing-file recovery, renamed entries, and declaration removal. It compares ZIP entries
+missing-file recovery, renamed entries, JSON creation, edits and removal, report accounting against installed files, and
+declaration removal. It compares ZIP entries
 byte-for-byte with loose exports and checks both compression modes. These filesystem and
 build-system behaviors complement the compiler's typed certificates.
 

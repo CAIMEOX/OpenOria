@@ -27,6 +27,7 @@ open Oria.Command (ArgCodec)
     eff := Eff.world
   } := {
     key := `minecraft.std.ruleSet
+    cost := none
     template := .positional ["gamerule"] }
 
 /-- Query or update one entity attribute. -/
@@ -36,6 +37,7 @@ open Oria.Command (ArgCodec)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.scoreboardWrite ||| Eff.random ||| Eff.hud
   } := {
     key := `minecraft.std.attribute
+    cost := none
     template := .positional ["attribute"] }
 
 /-- Manage forced chunks in the source dimension. -/
@@ -45,6 +47,7 @@ open Oria.Command (ArgCodec)
     eff := Eff.world
   } := {
     key := `minecraft.std.forceload
+    cost := none
     template := .positional ["forceload"] }
 
 /-- Set selected players' respawn positions. -/
@@ -72,6 +75,7 @@ open Oria.Command (ArgCodec)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.scoreboardWrite ||| Eff.random ||| Eff.hud
   } := {
     key := `minecraft.std.spectate
+    cost := none
     template := .positional ["spectate"] }
 
 /-- Reset the executing spectator's camera. -/
@@ -81,6 +85,7 @@ open Oria.Command (ArgCodec)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.scoreboardWrite ||| Eff.random ||| Eff.hud
   } := {
     key := `minecraft.std.spectateStop
+    cost := none
     template := .positional ["spectate"] }
 
 /-- Mount one entity on another. -/
@@ -90,6 +95,7 @@ open Oria.Command (ArgCodec)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.scoreboardWrite ||| Eff.random ||| Eff.hud
   } := {
     key := `minecraft.std.rideMount
+    cost := none
     template := {parts := [.token "ride", .space, .slot ⟨0, by simp⟩, .space, .token "mount", .space, .slot ⟨1, by simp⟩]} }
 
 /-- Dismount one entity. -/
@@ -99,6 +105,7 @@ open Oria.Command (ArgCodec)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.scoreboardWrite ||| Eff.random ||| Eff.hud
   } := {
     key := `minecraft.std.rideDismount
+    cost := none
     template := {parts := [.token "ride", .space, .slot ⟨0, by simp⟩, .space, .token "dismount"]} }
 
 /-- Rotate one entity or face a target. -/
@@ -117,6 +124,7 @@ open Oria.Command (ArgCodec)
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.scoreboardWrite ||| Eff.random ||| Eff.hud
   } := {
     key := `minecraft.std.spread
+    cost := none
     template := .positional ["spreadplayers"] }
 
 /-- Send native particle packets. -/

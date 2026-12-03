@@ -23,6 +23,11 @@ private def formatInfix
   let document := left ++ line ++ operator ++ " " ++ right
   parenthesize (precedence < context) document
 
+private def application (name : Format) (arguments : List Format) : Format :=
+  match arguments with
+  | [] => name
+  | _ => group <| name ++ nestD (line ++ joinSep arguments line)
+
 private def formatExpr {a : ObjTy} : (context : Nat) → Expr a → Format
   | _, .local name => formatLocal name
   | _, .unit => "()"
@@ -43,6 +48,8 @@ private def formatExpr {a : ObjTy} : (context : Nat) → Expr a → Format
       formatInfix context 60 "-" (formatExpr 60 left) (formatExpr 61 right)
   | context, .binary .mul left right =>
       formatInfix context 70 "*" (formatExpr 70 left) (formatExpr 71 right)
+  | _, .binary .min left right => application "min" [formatExpr 0 left, formatExpr 0 right]
+  | _, .binary .max left right => application "max" [formatExpr 0 left, formatExpr 0 right]
   | context, .binary .le left right =>
       formatInfix context 50 "<=" (formatExpr 50 left) (formatExpr 51 right)
   | context, .binary .lt left right =>
@@ -60,11 +67,6 @@ private def formatExpr {a : ObjTy} : (context : Nat) → Expr a → Format
 public def Expr.format {a : ObjTy} (expression : Expr a) : Format :=
   group (formatExpr 0 expression)
 
-private def application (name : Format) (arguments : List Format) : Format :=
-  match arguments with
-  | [] => name
-  | _ => group <| name ++ nestD (line ++ joinSep arguments line)
-
 private def commaLine : Format :=
   "," ++ line
 
@@ -81,7 +83,7 @@ private def block (body : Format) : Format :=
   "{" ++ nest 2 (line ++ body) ++ line ++ "}"
 
 public def Prim.format {g : Grade} {a : ObjTy} : Prim g a → Format
-  | .division left right => formatInfix 0 70 "/" (formatExpr 70 left) (formatExpr 71 right)
+  | .divRem op left right => formatInfix 0 70 (if op == .quotient then "/" else "%") (formatExpr 70 left) (formatExpr 71 right)
   | .checkpoint forced => if forced then "yield" else "checkpoint"
   | .construct constructor arguments =>
       application ("construct " ++ constructor.name.toString) (exprArgs arguments)
@@ -144,6 +146,14 @@ mutual
         "fix " ++ formatLocal name ++ "(" ++ group (joinSep (formatLocals params) commaLine) ++
           ") -> " ++ sig.result.format ++ " " ++ block (formatTreeRep body) ++ line ++
           application (formatLocal name) (exprArgs args)
+
+    | .group ds entry => "let rec " ++ joinSep (formatMembers ds) line ++ line ++ "in " ++ formatTreeRep entry
+
+  private def formatMembers : MembersRep → List Std.Format
+    | .nil => []
+    | .cons (sig := sig) key ps body rest =>
+        (formatLocal key ++ "(" ++ group (joinSep (formatLocals ps) commaLine) ++ ") -> " ++
+          sig.result.format ++ " " ++ block (formatTreeRep body)) :: formatMembers rest
 
   private def formatRowRep {types : List ObjTy} {result : ObjTy} {g : Grade} :
       RowRep types result g → Format

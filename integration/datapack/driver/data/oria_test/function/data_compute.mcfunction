@@ -14,6 +14,7 @@ scoreboard players set #input dctest.oria 1
 function dctest:dynamic
 execute unless score #dynamic dctest.oria matches 11 run scoreboard players set #ok oria.test 0
 execute unless score #dynamic_root dctest.oria matches 1 run scoreboard players set #ok oria.test 0
+execute unless score #fallback dctest.oria matches 5 run scoreboard players set #ok oria.test 0
 execute unless data storage dctest:data root{mixed:{text:"$(literal)",n:1},xs:[1,7,2,9,3,4]} run scoreboard players set #ok oria.test 0
 execute store result score #slot oria.test run data get storage dctest:data root.xs[1]
 execute unless score #slot oria.test matches 7 run scoreboard players set #ok oria.test 0
@@ -24,6 +25,8 @@ execute unless score #quotient dctest.oria matches -3 run scoreboard players set
 execute unless score #float dctest.oria matches -4 run scoreboard players set #ok oria.test 0
 execute unless score #float_scaled dctest.oria matches -7 run scoreboard players set #ok oria.test 0
 execute unless score #named dctest.oria matches 9 run scoreboard players set #ok oria.test 0
+execute unless score #stored_int dctest.oria matches -3 run scoreboard players set #ok oria.test 0
+execute unless score #stored_float dctest.oria matches -7 run scoreboard players set #ok oria.test 0
 execute unless data storage dctest:data root{integer:12,float:3.5f} run scoreboard players set #ok oria.test 0
 execute if data storage dctest:data root{integer:12L} run scoreboard players set #ok oria.test 0
 execute if data storage dctest:data root{float:3.5d} run scoreboard players set #ok oria.test 0

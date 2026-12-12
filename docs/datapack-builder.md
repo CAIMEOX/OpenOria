@@ -178,7 +178,39 @@ The output includes public functions, internal blocks, macro helpers, `pack.mcme
 load/tick tags when registered. The DP121 metadata has min/max format `[121, 0]`.
 Resource path segments preserve dots and cannot escape the artifact directory.
 
-A specification can also register any value with a Lean `ToJson` instance:
+### Number providers
+
+`numberProvider` registers a closed expression. Its domain selects
+`context_int_provider` or `context_float_provider`. Artifact assembly checks constants
+and reports the destination file on failure.
+
+```lean
+import Oria.Datapack
+import Oria.NumberProvider
+
+open Oria Oria.Datapack Oria.NumberProvider
+
+def motion : Spec := build { ns := "walker" } do
+  let read (axis : String) : F32 :=
+    Number.storage "walker:state" ((Nbt.Path.key "velocity").field axis)
+  numberProvider "speed" (Number.length (read "x") [read "y", read "z"])
+  numberProvider "stride" (Number.storageOr "walker:state" (.key "stride") (1 : F32))
+```
+
+The game reads each storage path at evaluation time. One numeric match supplies
+the value. A missing path, a nonnumeric value or multiple matches yield zero
+for `storage` and evaluate the same-domain fallback for `storageOr`. A path uses
+`Nbt.Path Int32`, so `.at (-1)` selects the last element. The provider domain
+controls the numeric conversion. Named provider references retain the full
+context requirement because another pack can supply the referenced definition.
+
+Use `Number.cost` for expanded expression counts and `Number.repetitions` to
+inspect repeated work. The [Lake profile](lake-datapacks.md#compile-time-profiles)
+covers all typed registrations.
+
+### Other JSON resources
+
+A specification can also register any value with a Lean `ToJson` instance.
 
 ```lean
 structure Reward where

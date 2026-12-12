@@ -45,6 +45,11 @@ data modify storage dctest:runtime "macro"."p0" set from storage dctest:runtime 
 data modify storage dctest:runtime "macro"."p0" set from storage dctest:runtime "stack"[-1]."locals"[0]
 data modify storage dctest:runtime "macro"."p0" set from storage dctest:runtime "stack"[-1]."locals"[1]
 data modify storage dctest:runtime "macro"."p0" set from storage dctest:runtime "stack"[-1]."locals"[0]
+data modify storage dctest:runtime "macro"."p0" set from storage dctest:runtime "stack"[-1]."locals"[1]
+data modify storage dctest:runtime "macro"."p0" set from storage dctest:runtime "stack"[-1]."locals"[0]
+
+data/dctest/function/zz_oria/m5/b10/i0/macro.mcfunction
+$return run data modify storage dctest:data "root"."xs" insert $(p0) value 7
 
 data/dctest/function/zz_oria/m5/b2/i0/macro.mcfunction
 $return run compute default integer {"type":"minecraft:add","inputs":[$(p0),10]}
@@ -59,7 +64,7 @@ data/dctest/function/zz_oria/m5/b6/i0/macro.mcfunction
 $return run compute default float {"type":"minecraft:sqrt","input":{"type":"minecraft:from_int","input":$(p0)}}
 
 data/dctest/function/zz_oria/m5/b8/i0/macro.mcfunction
-$return run data modify storage dctest:data "root"."xs" insert $(p0) value 7
+$return run compute default integer {"type":"minecraft:storage","storage":"dctest:data","path":"\"root\".\"absent\"","fallback":{"type":"minecraft:add","inputs":[$(p0),{"type":"minecraft:storage","storage":"dctest:data","path":"\"root\".\"xs\"[-1]"}]}}
 
 data/dctest/function/zz_oria/m6/b0.mcfunction
 data modify storage dctest:runtime "macro"."p0" set from storage dctest:runtime "stack"[-1]."locals"[0]
@@ -77,6 +82,10 @@ data modify storage dctest:runtime "macro"."p0" set from storage dctest:runtime 
 execute store success score #s2 dctest.oria run execute store result score #s3 dctest.oria run compute default float {"type":"minecraft:constant","value":-3.5d} 2
 data modify storage dctest:runtime "macro"."p0" set from storage dctest:runtime "stack"[-1]."locals"[0]
 execute store success score #s2 dctest.oria run execute store result score #s3 dctest.oria run compute default integer oria_test:nine
+data modify storage dctest:runtime "macro"."p0" set from storage dctest:runtime "stack"[-1]."locals"[0]
+execute store success score #s2 dctest.oria run execute store result score #s3 dctest.oria run compute default integer dctest:stored
+data modify storage dctest:runtime "macro"."p0" set from storage dctest:runtime "stack"[-1]."locals"[0]
+execute store success score #s2 dctest.oria run execute store result score #s3 dctest.oria run compute default float dctest:stored 2
 data modify storage dctest:runtime "macro"."p0" set from storage dctest:runtime "stack"[-1]."locals"[0]
 execute store success score #s2 dctest.oria run data modify storage dctest:data "root"."integer" set compute default integer {"type":"minecraft:constant","value":12}
 data modify storage dctest:data "root"."float" set compute default float {"type":"minecraft:constant","value":3.5d}

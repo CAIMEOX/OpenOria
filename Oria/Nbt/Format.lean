@@ -3,6 +3,7 @@ module
 public import Oria.Nbt.Basic
 public import Lean.Data.Json.Printer
 public import Init.Data.Format.Basic
+import Init.Data.Dyadic.Basic
 
 namespace Oria.Nbt
 
@@ -16,21 +17,59 @@ private def quoted (value : String) : Format :=
 
 public def Key.format (key : Key) : Format := quoted key.text
 
-/-- Exact decimal form shared by SNBT numbers and command scale arguments. -/
+private def dyadicDecimal : Dyadic → Lean.JsonNumber
+  | .zero => 0
+  | .ofOdd coefficient (.ofNat places) _ => ⟨coefficient * (5 ^ places : Nat), places⟩
+  | .ofOdd coefficient (.negSucc shift) _ => ⟨coefficient <<< (shift + 1), 0⟩
+
+private theorem dyadicDecimal_exact (value : Dyadic) :
+    let number := dyadicDecimal value
+    mkRat number.mantissa (10 ^ number.exponent) = value.toRat := by
+  cases value with
+  | zero => rfl
+  | ofOdd coefficient exponent odd =>
+    rw [Dyadic.toRat_ofOdd_eq_mkRat]
+    cases exponent <;> simp [dyadicDecimal, Int.shiftLeft_eq, Nat.one_shiftLeft]
+    rw [Rat.mkRat_eq_iff (NeZero.ne _) (NeZero.ne _)]
+    simp only [Int.natCast_pow, Int.cast_ofNat_Int, Int.mul_assoc, ← Int.mul_pow]
+    rfl
+
+private def decimal (value : Float.Model.UnpackedFloat) (finite : value.isFinite) :
+    Lean.JsonNumber :=
+  match value with
+  | .finite sign mantissa exponent _ =>
+      dyadicDecimal (Dyadic.ofIntWithPrec (sign.apply mantissa) (-exponent))
+  | .zero _ => 0
+  | .infinity _ | .notANumber => nomatch finite
+
+/-- Exact decimal for a finite Float32, including subnormal values. Lean's
+`JsonNumber.fromFloat?` rounds through display text. Both signed zeros map to JSON zero. -/
+public def float32Decimal (value : Float32) (finite : value.isFinite) : Lean.JsonNumber :=
+  decimal value.toModel.unpack finite
+
+/-- The decimal coefficient and scale represent the input's exact binary value. -/
+public theorem float32Decimal_exact (value : Float32) (finite : value.isFinite) :
+    let number := float32Decimal value finite
+    mkRat number.mantissa (10 ^ number.exponent) =
+      match value.toModel.unpack with
+      | .finite sign mantissa exponent _ => (sign.apply mantissa : Rat) * 2 ^ exponent
+      | _ => 0 := by
+  unfold float32Decimal
+  change value.toModel.unpack.isFinite = true at finite
+  generalize value.toModel.unpack = unpacked at finite ⊢
+  cases unpacked with
+  | finite sign mantissa exponent positive =>
+    simp only [decimal, dyadicDecimal_exact, Dyadic.toRat_ofIntWithPrec_eq_mul_two_pow, Int.neg_neg]
+  | zero => simp [decimal] <;> rfl
+  | infinity | notANumber => contradiction
+
+/-- Exact fixed-point text for SNBT numbers and Brigadier command scale arguments.
+Preserves the sign of negative zero. -/
 public def formatDecimal (value : Float) : Format :=
-  if !value.isFinite then toString value
-  else if value.toBits == 0x8000000000000000 then "-0.0"
+  if value.toBits == 0x8000000000000000 then "-0.0"
   else if value == 0 then "0"
-  else
-    -- Brigadier requires fixed-point text. JsonNumber supplies decimal normalization;
-    -- its scientific-notation printer is unsuitable for command arguments.
-    let (m, e) := value.frExp
-    let n := (m.abs.scaleB 53).toUInt64.toNat
-    let n : Int := if value < 0 then -(n : Int) else n
-    let number : Lean.JsonNumber := match e - 53 with
-      | .ofNat k => ⟨n * (2 ^ k : Nat), 0⟩
-      | .negSucc k => ⟨n * (5 ^ (k + 1) : Nat), k + 1⟩
-    let (sign, mantissa, point) := number.normalize
+  else if finite : value.isFinite then
+    let (sign, mantissa, point) := (decimal value.toModel.unpack finite).normalize
     let digits := toString mantissa
     let zeroes n : Format := String.ofList (List.replicate n '0')
     let magnitude : Format := match point with
@@ -40,6 +79,7 @@ public def formatDecimal (value : Float) : Format :=
         else Std.Format.text (if n == 0 then "0" else (digits.take n).toString) ++
           "." ++ (digits.drop n).toString
     Std.Format.text (if sign < 0 then "-" else "") ++ magnitude
+  else toString value
 
 private def collection (multiline : Bool) (left right : String) (values : List Format) : Format :=
   if values.isEmpty then left ++ right

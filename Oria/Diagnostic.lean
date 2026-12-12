@@ -102,6 +102,8 @@ public inductive Diagnostic where
   | artifactPathConflict (path : String)
   | reservedJsonCategory (category : String)
   | duplicateJsonResource (path : String)
+  | numberProviderIntOutOfRange (path : String) (value : Int)
+  | numberProviderNonFiniteFloat (path value : String)
   | unknownMcFunction (name : Lean.Name)
   | invalidMcFunctionEntry (name : Lean.Name)
   | duplicateFunction (name : Lean.Name)
@@ -188,6 +190,10 @@ public def Diagnostic.format : Diagnostic → Format
   | .unresolvedTargetFunction n => "Generated call has no target definition: " ++ n
   | .reservedJsonCategory c => "JSON resource category belongs to the function compiler: " ++ c
   | .duplicateJsonResource p => "Duplicate JSON resource: " ++ p
+  | .numberProviderIntOutOfRange p value =>
+      "Number provider " ++ p ++ " contains integer " ++ Std.format value ++ " outside the Int32 range."
+  | .numberProviderNonFiniteFloat p value =>
+      "Number provider " ++ p ++ " contains non-finite float " ++ value ++ "."
   | .artifactPathConflict p => "Conflicting datapack output path: " ++ p
   | .unknownMcFunction n => "Function is not registered with @[mcfunction]: " ++ nameOf n
   | .invalidMcFunctionEntry n => "Invalid datapack entry signature for " ++ nameOf n ++ "; use a nullary Unit entry."

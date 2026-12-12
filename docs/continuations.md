@@ -163,6 +163,19 @@ with a worklist. Block predecessors, callers, and return blocks are revisited wh
 facts they consume change. Root return components are observable.
 Calls retain their execution position even when their results are unused.
 
+During the backwards scan of a block, a call requests its demanded result words.
+An `execute` scope requests the words needed by its success and result captures.
+The scan records a function index when its result mask grows. A proof relates this
+ordered set to the masks at the start of the scan. Repeated calls can add different
+bits, and updating the current block preserves those bits even for a self-call.
+
+The solver visits the changed functions in index order. The theorem
+`solve_eq_full_scan` proves equality with comparing every function's previous and
+current result masks for any initial demand. Both schedules enqueue exactly the
+same return blocks in the same order. The executable loop uses the source member
+array for the function count and individual result widths. Lean checks both
+substitutions against the physical signatures.
+
 | Demanded command components | Target capture |
 | --- | --- |
 | Neither | Direct command execution |

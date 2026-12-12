@@ -1,5 +1,6 @@
 module
 
+import Lean.Data.Json.Parser
 import Oria.Datapack
 import Oria.Proofs.Fixtures.DataCompute
 
@@ -20,6 +21,15 @@ public def main (args : List String) : IO Unit := do
   | ["--snapshot"] => (← IO.getStdout).putStr (snapshot artifact)
   | [destination] => artifact.writeTo destination
   | [] =>
+      let fields := [("type", Lean.Json.str "minecraft:storage"), ("storage", .str "dctest:data"),
+        ("path", .str "\"root\".\"n\"")]
+      for (registry, description) in [("context_int_provider", ("fallback", Lean.toJson 42) :: fields),
+          ("context_float_provider", fields)] do
+        let path := ("data/dctest" : System.FilePath) / registry / "stored.json"
+        let some file := artifact.files.find? (·.path == path)
+          | throw (.userError s!"missing provider {path}")
+        let json ← IO.ofExcept (Lean.Json.parse file.contents)
+        unless json == Lean.Json.mkObj description do throw (.userError s!"unexpected provider {path}")
       let expected ← IO.FS.readFile "tests/golden/data-compute.dp121"
       unless snapshot artifact == expected do
         throw (.userError "data and compute golden differs")

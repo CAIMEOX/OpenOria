@@ -135,6 +135,35 @@ The task table orders yield-free regions by descending work charge and includes 
 park paths and reserves. Use these bounds to choose a slice budget, and native
 measurements to find the cost of a particular input.
 
+### Number provider costs
+
+The JSON report's `providers.entries` lists every [typed number provider](datapack-builder.md#number-providers)
+by decreasing expanded node count, then by output file. `providers.total` sums one
+copy of each definition and records the maximum depth. `providers.opaqueCount`
+counts native JSON files in the two number provider registries. The text report
+shows up to 20 of the largest trees and up to 20 opportunities to save storage reads.
+
+An operator counts once plus the work of each operand. An explicit fallback
+contributes its whole tree even though the game evaluates it conditionally.
+Named references count as leaves. A random site counts once regardless of the
+number of draws. Command quotas, invocation frequency and elapsed time are
+separate measurements.
+
+Each `repetition` describes the highest ranked repeated operation in one definition.
+`firstPath` follows zero-based child indices from the root. For example, `[2, 0]`
+means the first child of the third operand. Child order follows the operation's
+operands, such as left then right, or the order of the `inputs` array. With
+`k` occurrences and `r` storage reads in one copy, sharing would remove
+`(k - 1) × r - k` reads after accounting for the replacement reads. It would add
+one write. Candidates are ranked by net reads saved, then by operations saved.
+
+Check that reads stay stable, intermediate results are finite, and failure behavior
+is preserved before sharing. A top-level float computation can normalize a
+nonfinite result to zero before the next operation sees it. Oria leaves evaluation
+boundaries explicit and skips suggestions for sampling, external references and
+conditional fallbacks. `Calc.summarize` counts the temporary and named writes
+actually requested by a calculation.
+
 For an untagged specification or an alternative budget, invoke the exporter in
 the consumer's Lake environment (using the built `oria-export` executable):
 

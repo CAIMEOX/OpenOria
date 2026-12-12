@@ -4,6 +4,7 @@ public import Oria.Datapack.Spec
 meta import Oria.Datapack.Resource
 public import Oria.IR.DP121.Program
 import Oria.IR.DP121.Pretty
+import Oria.NumberProvider.Encode.DP121
 import Oria.Runtime.Config
 import Lean.Data.Json.FromToJson.Basic
 public import Lean.ToExpr
@@ -43,6 +44,15 @@ private def tag (name : String) (target : FunctionId) : File :=
     ("replace", Lean.toJson false), ("values", Lean.toJson [target.render])]
   ⟨path.addExtension "json", json.pretty 120 ++ "\n"⟩
 
+private def resourceFile (ns : ResourceNamespace) (r : JsonResource) : Except Diagnostic File := do
+  let path := r.file ns
+  let json ← match r.content with
+    | .json _ value => pure value
+    | .number value => value.toJson.mapError fun
+      | .intConstantOutOfRange n => .numberProviderIntOutOfRange path.toString n
+      | .nonFiniteFloatConstant n => .numberProviderNonFiniteFloat path.toString n
+  pure ⟨path, json.pretty 120 ++ "\n"⟩
+
 private def checkPaths (files : Array File) : Except Diagnostic Unit := do
   let mut paths : Std.HashSet System.FilePath := {}
   for file in files do
@@ -69,7 +79,7 @@ public def ofProgram (spec : Spec) (program : Target.DP121.Program)
   unless plain load do throw (.unresolvedTargetFunction load.render)
   let files := files ++ #[metadata settings, tag "load" load]
   let files := if plain tick then files.push (tag "tick" tick) else files
-  let files := files ++ spec.resources.map fun r => ⟨r.file settings.ns, r.contents.pretty 120 ++ "\n"⟩
+  let files := files ++ (← spec.resources.mapM (resourceFile settings.ns))
   checkPaths files
   pure ⟨files.qsort fun a b => a.path.toString < b.path.toString⟩
 

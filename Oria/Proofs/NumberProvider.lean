@@ -225,4 +225,90 @@ example : NumberRange .int :=
   | .ok nested, .ok flat => nested.compress != flat.compress
   | _, _ => false
 
+section ProviderCosts
+
+private def coord (key : String) : F32 :=
+  Number.storage "demo:state" ((Nbt.Path.key "points").at (-1) |>.field key)
+
+private def axis : F32 := coord "x" + coord "y" + coord "z"
+
+example : (axis * axis).cost.storageReads = 6 := by
+  simp [axis, coord]
+
+-- One aggregate node per operation. The shared host value expands at both sites.
+#guard (axis * axis).cost == { storageReads := 6, operations := 5, depth := 4 }
+#guard (axis * axis).references == {
+  ints := []
+  floats := ["x", "y", "z"].map fun k =>
+    .storage "demo:state" ((Nbt.Path.key "points").at (-1) |>.field k) }
+#guard
+  let rs := (axis * axis).repetitions
+  rs.size == 2 && rs[0]?.any (fun r =>
+    r.operator == "add" && r.firstPath == [0] && r.occurrences == 2 && r.subtree.storageReads == 3 &&
+    r.savedReads == 1 && r.savedOperations == 2)
+#guard
+  let tree := Number.add 0 [Number.sin (coord "x"), Number.abs axis, axis]
+  tree.repetitions[0]?.any (fun r => r.firstPath == [2, 0] && r.occurrences == 2)
+#guard (Number.length (3 : F32) [4]).cost.mathCalls == 1
+
+-- Structural identity respects operand order, exact literal bits and path boundaries.
+#guard ((coord "x" - coord "y") * (coord "y" - coord "x")).repetitions.isEmpty
+#guard
+  let x : F32 := Number.storage "demo:state" (.key "p.x")
+  let y : F32 := Number.storage "demo:state" ((Nbt.Path.key "p").field "x")
+  ((x + 1) * (y + 1)).repetitions.isEmpty
+#guard
+  let x := coord "x"
+  ((x + Number.floatConstant 0) * (x + Number.floatConstant (-0.0))).repetitions.isEmpty
+
+-- Conditional and dynamic expressions retain counts without sharing suggestions.
+#guard
+  let draw := Number.uniform axis 1
+  let tree := draw + draw
+  tree.cost.samples == 2 && tree.repetitions.isEmpty
+#guard
+  let read := Number.storageOr "demo:state" (.key "v") (axis * axis)
+  read.cost.fallbacks == 1 && read.cost.storageReads == 7 && read.repetitions.isEmpty
+#guard
+  let tree := axis + axis * multiplier
+  tree.cost.namedReads == 1 && tree.repetitions.isEmpty
+#guard
+  let expr := Number.sqrt (Number.fromInt (Number.input true)) + Number.sin (Number.floatConstant 1)
+  expr.cost == {inputs := 1, constants := 1, operations := 4, mathCalls := 2, depth := 4}
+
+open scoped Oria.NumberProvider.Calc in
+#guard
+  let work : Calc .float Empty String Unit := do
+    let tmp : F32 ← axis
+    let x ← Calc.publish "x" (tmp * tmp)
+    Calc.output "x" (x + tmp)
+  let (_, steps) := work.run fun
+    | .temp _ => .storage "demo:state" (.key "temporary")
+    | .named key => .storage "demo:state" (.key key)
+  let summary := Calc.summarize steps
+  summary.temporaries == 1 && summary.outputs == 2 &&
+    summary.cost == { storageReads := 7, operations := 4, depth := 3 }
+
+end ProviderCosts
+
+section FloatPrecision
+
+#guard
+  match Number.toJson (Number.floatConstant (-0.0000001)) with
+  | .ok encoded => encoded.compress == "-0.00000010000000116860974230803549289703369140625"
+  | .error _ => false
+
+#guard
+  match Number.toJson (Number.floatConstant (Float32.ofBits 1)) with
+  | .ok (.num number) => number == ⟨5 ^ 149, 149⟩
+  | _ => false
+
+#guard
+  let zero := Number.floatConstant (-0.0)
+  match zero.toJson, zero.renderSnbt 120 with
+  | .ok encoded, .ok text => encoded.compress == "0" && text == "-0.0f"
+  | _, _ => false
+
+end FloatPrecision
+
 end Oria.Proofs.NumberProvider

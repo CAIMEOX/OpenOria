@@ -48,6 +48,35 @@ public def nested (n base : Val Int32) : Prog .pure Int32 :=
 
 private def objective : Command.Objective := "recursion_test.oria"
 
+@[value_type]
+public structure Row where
+  x : Int32
+  y : Int32
+  z : Int32
+  spare : Int32
+  deriving Oria.Object
+
+@[mcfunction]
+public def exchange : Val Int32 → Prog .pure Row :=
+  Prog.fix fun outer n => do
+    if n <= 0 then return {x := 2, y := 3, z := 5, spare := 7}
+    let v ← Prog.fix (fun (inner : Val Int32 → Prog .pure Row) k => do
+      if k <= 0 then outer (n - 1)
+      else
+        let w ← inner (k - 1)
+        return {x := w.x, y := w.z, z := w.y, spare := w.spare}) (1 : Val Int32)
+    return {x := v.x + 1, y := v.y + 10, z := v.z + 100, spare := v.spare + 1000}
+
+@[mcfunction]
+public def capture := show Prog _ Unit from do
+  let a ← exchange.call 1
+  let b ← exchange.call 2
+  Execute.forEach [.storeSuccess (.score ⟨.named "#status", objective⟩)] do
+    Scoreboard.get (.named "#absent") objective
+  Execute.forEach [.storeResult (.score ⟨.named "#cycle", objective⟩)] do
+    let status ← Scoreboard.get (.named "#status") objective
+    return a.x * 1000 + b.y + status
+
 @[mcfunction]
 public def countdown : Val Int32 → Prog (Grade.handled ⟨Req.none, Eff.scoreboardWrite⟩) Unit :=
   Prog.fix fun recur n => do
@@ -140,11 +169,13 @@ private def elaboration := show Prog _ Unit from do
 @[datapack]
 public def specimen : Spec := build { ns := "recursion_test", registerBudget := 8 } do
   entry "run" run.ref
+  entry "capture" capture.ref
   entry "elaboration" elaboration.ref
 
 @[datapack]
 public def allStack : Spec := build { ns := "recursion_zero", registerBudget := 6 } do
   entry "run" run.ref
+  entry "capture" capture.ref
   entry "elaboration" elaboration.ref
 
 @[mcfunction]

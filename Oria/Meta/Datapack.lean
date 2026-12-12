@@ -5,12 +5,33 @@ public import Oria.Datapack.Report
 public import Lean.Environment
 import Oria.Meta.Collect
 import Oria.Compiler
+import Oria.NumberProvider.Encode.DP121
 import Oria.Std.Manifest
 import Oria.Runtime.GC
 meta import all Oria.Meta.Datapack.Eval
 import Qq.MetaM
 
 namespace Oria.Datapack
+
+-- Keep the structural analysis in the report thunk. Directory and ZIP exports
+-- only need the encodings produced by artifact assembly.
+private def providerProfile (spec : Spec) : Report.Providers := Id.run do
+  let mut entries : Array Report.Provider := #[]
+  let mut opaqueCount := 0
+  for resource in spec.resources do
+    match resource.content with
+    | .json category _ =>
+        let directory := category.segments.head?
+        if directory == some (providerDirectory .int).render ||
+            directory == some (providerDirectory .float).render then
+          opaqueCount := opaqueCount + 1
+    | .number value =>
+        entries := entries.push {
+          file := (resource.file spec.settings.ns).toString
+          cost := value.cost
+          repetition := value.repetitions[0]? }
+  return { opaqueCount, entries := entries.qsort fun x y =>
+    x.cost.nodes > y.cost.nodes || x.cost.nodes == y.cost.nodes && x.file < y.file }
 
 private def compileCore (env : Lean.Environment) (spec : Spec) : Except Diagnostic (Artifact × Thunk Report) := do
   spec.check
@@ -65,6 +86,7 @@ private def compileCore (env : Lean.Environment) (spec : Spec) : Except Diagnost
   return (artifact, Thunk.mk fun _ => {profile.get with
     jsonFiles := (artifact.files.filter (·.path.extension == some "json")).size
     declaredResources := spec.resources.size
+    providers := providerProfile spec
     bytes := artifact.files.foldl (fun n f => n + f.contents.utf8ByteSize) 0})
 
 /-- Compile a specification and obtain its final file inventory statistics, physical

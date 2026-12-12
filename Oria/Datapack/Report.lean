@@ -1,6 +1,7 @@
 module
 
 public import Oria.Diagnostic
+public import Oria.NumberProvider.Cost
 public import Lean.Data.Json.FromToJson.Basic
 public import Lean.Elab.Deriving.FromToJson
 import Lean.PrivateName
@@ -82,6 +83,50 @@ public structure Task where
   owners : Array TaskOwner := #[]
   deriving Lean.ToJson
 
+-- Provider work is counted on typed trees at the resource boundary. Raw JSON
+-- can include target-specific dispatchers whose structure is opaque to Oria.
+public instance : Lean.ToJson NumberProvider.Cost where
+  toJson c := Lean.Json.mkObj [
+    ("nodes", Lean.toJson c.nodes), ("depth", Lean.toJson c.depth),
+    ("inputs", Lean.toJson c.inputs), ("constants", Lean.toJson c.constants),
+    ("storageReads", Lean.toJson c.storageReads), ("namedReads", Lean.toJson c.namedReads),
+    ("operations", Lean.toJson c.operations), ("mathCalls", Lean.toJson c.mathCalls),
+    ("samples", Lean.toJson c.samples), ("fallbacks", Lean.toJson c.fallbacks)]
+
+public instance : Lean.ToJson NumberProvider.Repetition where
+  toJson r := Lean.Json.mkObj [
+    ("operator", .str r.operator), ("firstPath", Lean.toJson r.firstPath),
+    ("occurrences", Lean.toJson r.occurrences),
+    ("subtree", Lean.toJson r.subtree), ("savedReads", Lean.toJson r.savedReads),
+    ("savedOperations", Lean.toJson r.savedOperations)]
+
+/-- One registered numeric tree, counted once irrespective of the number of uses. -/
+public structure Provider where
+  /-- File name including the resolved namespace and numeric registry. -/
+  file : String
+  /-- Expanded structural counts before encoding. -/
+  cost : NumberProvider.Cost
+  /-- Highest ranked repeated operation. Other opportunities may overlap with this one. -/
+  repetition : Option NumberProvider.Repetition
+  deriving Lean.ToJson
+
+/-- Static inventory of number provider resources. -/
+public structure Providers where
+  /-- Typed definitions, largest expanded trees first, with file order breaking ties. -/
+  entries : Array Provider := #[]
+  /-- Other JSON resources in the numeric registries, excluded from the totals. -/
+  opaqueCount : Nat := 0
+
+/-- Sum the work of evaluating each typed definition once. Named references
+count as leaves and fallback expressions count as expanded subtrees. -/
+public def Providers.total (p : Providers) : NumberProvider.Cost :=
+  p.entries.foldl (fun c r => c.merge r.cost) {}
+
+public instance : Lean.ToJson Providers where
+  toJson p := Lean.Json.mkObj [
+    ("total", Lean.toJson p.total), ("opaqueCount", Lean.toJson p.opaqueCount),
+    ("entries", Lean.toJson p.entries)]
+
 end Report
 
 /-- Compile-time profile of one complete, installable artifact. Counts are static;
@@ -115,6 +160,8 @@ public structure Report where
   runtimeCommands : Nat := 0
   /-- Source rows ordered by command count, spill slots and identity. -/
   sources : Array Report.Source := #[]
+  /-- Static number provider costs for registered resources. -/
+  providers : Report.Providers := {}
   /-- Admission bounds when the pack registers cooperative tasks. -/
   task : Option Report.Task := none
   deriving Lean.ToJson
@@ -133,6 +180,35 @@ private def table {n : Nat} (headers : Vector String n) (last : Std.Format)
     Std.Format.group (Std.Format.joinSep cols "  " ++ Std.Format.nest 2 (Std.Format.line ++ name))
   Std.Format.joinSep (row headers last :: cells.toList.map fun (ns, name) => row ns name) Std.Format.line
 
+private def providerTables (p : Report.Providers) : Array Std.Format := Id.run do
+  if p.entries.isEmpty && p.opaqueCount == 0 then return #[]
+  let total := p.total
+  let num := Std.format (α := Nat)
+  let mut rows : Array Std.Format := #[
+    "Number providers  typed=" ++ num p.entries.size ++ "  opaque=" ++ num p.opaqueCount ++
+      "  expanded nodes=" ++ num total.nodes ++ "  storage reads=" ++ num total.storageReads ++
+      "  operations=" ++ num total.operations]
+  if p.entries.isEmpty then return rows
+  rows := rows.push "Largest typed trees (up to 20, one evaluation per definition)"
+  rows := rows.push (table #v["nodes", "depth", "storage", "named", "ops", "math", "samples"] "file"
+    ((p.entries.take 20).map fun r =>
+      let c := r.cost
+      (#v[c.nodes, c.depth, c.storageReads, c.namedReads, c.operations, c.mathCalls, c.samples], r.file)))
+  let repeats := p.entries.filterMap fun row => do
+    let some r := row.repetition | none
+    guard (r.savedReads > 0)
+    some (row.file, r)
+  if !repeats.isEmpty then
+    let sorted := repeats.qsort fun (a, x) (b, y) =>
+      x.savedReads > y.savedReads || x.savedReads == y.savedReads && a < b
+    rows := rows.push "Repeated subtrees (up to 20, estimated savings with one additional write each)"
+    rows := rows.push "Check stable reads, finite values and failure behavior before sharing."
+    rows := rows.push (table #v["reads saved", "ops saved", "copies"] "operator / child indices / file"
+      ((sorted.take 20).map fun (file, r) =>
+        (#v[r.savedReads.toNat, r.savedOperations, r.occurrences],
+          Std.Format.text r.operator ++ " " ++ Std.format r.firstPath ++ Std.Format.line ++ file)))
+  return rows
+
 /-- Human-readable counterpart of the machine-readable JSON profile. -/
 public def Report.format (r : Report) : Std.Format := private_decl% (Id.run do
   let num := Std.format (α := Nat)
@@ -146,6 +222,7 @@ public def Report.format (r : Report) : Std.Format := private_decl% (Id.run do
     table #v["commands", "files", "slots", "save-sites", "saved-words", "peak", "clobbers"] "source" (r.sources.map fun s =>
       (#v[s.commands, s.files, s.slots, s.saveSites, s.savedWords, s.peakSaved, s.clobbers], (Lean.privateToUserName s.source).toString)),
     "Shared runtime: " ++ num r.runtimeFiles ++ " files, " ++ num r.runtimeCommands ++ " commands"]
+  rows := rows ++ providerTables r.providers
   if let some t := r.task then
     rows := rows.push ("Task minimum=" ++ num t.minimumRequired ++ "  resume=" ++ num t.resumeCost ++
       "  work=" ++ num t.maxWorkCost ++ "  park=" ++ num t.maxParkCost)

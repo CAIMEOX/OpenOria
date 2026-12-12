@@ -132,6 +132,18 @@ example (n : Val Int32) :
     ¬ Calculation.InputsEncodable (Number.input n + 2147483648) := by
   simp [OfNat.ofNat]
 
+example (id : ResourceId) (p : Nbt.Path Int32) (n : Val Int32) :
+    (Calculation.inputs (Number.storageOr id p (Number.fromInt (Number.input n)))).requirements =
+      Req.none := by simp
+
+example (id : ResourceId) (p : Nbt.Path Int32) :
+    (Calculation.inputs (Number.storageOr id p (Number.reference (Ref.named "demo:fallback" : Ref .int)))).requirements =
+      Req.all := by simp
+
+example (id : ResourceId) (p : Nbt.Path Int32) (n : Val Int32) :
+    ¬ Calculation.InputsEncodable (Number.storageOr id p (Number.input n + 2147483648)) := by
+  simp [OfNat.ofNat]
+
 /-- Check imported provider proofs in an exported definition with an opaque object input. -/
 @[mcfunction]
 public def arithmeticInput (n : Val Int32) : Prog (Compute.grade .default) Int32 := by

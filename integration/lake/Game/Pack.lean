@@ -26,6 +26,10 @@ structure ResourceData where
 def game : Spec := build {ns := "consumer"} do
   onLoad setup.ref
   entry "home" run.ref
+  let velocity (axis : String) : NumberProvider.F32 :=
+    NumberProvider.Number.storage "consumer:state" ((Nbt.Path.key "velocity").field axis)
+  let speed := NumberProvider.Number.length (velocity "x") [velocity "y", velocity "z"]
+  numberProvider "speed_squared" (speed * speed)
   json "advancement" "click" (ResourceData.mk 1)
   json "tags/block" "shared" (["minecraft:stone"] : List String) (ns := some "minecraft")
 

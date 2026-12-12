@@ -2,6 +2,7 @@ module
 
 public import Oria.Datapack.Resource
 public import Oria.Datapack.Version
+public import Oria.NumberProvider.Core
 public import Lean.Data.Json.FromToJson.Basic
 public import Oria.IR.Common.Reference
 public import Oria.Command.Argument
@@ -58,13 +59,28 @@ public structure Settings where
   /-- Maximum simultaneously live tasks. Aliases share a task definition's slot. -/
   taskSlots : Nat := 1
 
-/-- A JSON resource under a validated registry directory. An absent namespace resolves
-against the effective pack settings, including when a specification is reused. -/
+/-- A native JSON value or a closed expression whose domain selects its provider registry. -/
+public inductive ResourceContent where
+  | json (category : ResourcePath) (value : Lean.Json)
+  | number {d : NumberProvider.Domain} (value : NumberProvider.Number d)
+
+/-- A registered resource. An absent namespace resolves against the effective pack
+settings, including when a specification is reused. -/
 public structure JsonResource where
   ns : Option ResourceNamespace
-  category : ResourcePath
   path : ResourcePath
-  contents : Lean.Json
+  content : ResourceContent
+
+/-- Directory of a context number provider in the target data pack. -/
+@[expose] public def providerDirectory : NumberProvider.Domain → ResourcePath
+  | .int => "context_int_provider"
+  | .float => "context_float_provider"
+
+/-- Validated registry directory for collision checks and artifact assembly. -/
+@[expose] public def JsonResource.category (r : JsonResource) : ResourcePath :=
+  match r.content with
+  | .json category _ => category
+  | .number (d := d) _ => providerDirectory d
 
 /-- Relative installation path, shared by diagnostics and artifact assembly. -/
 public def JsonResource.file (r : JsonResource) (defaultNs : ResourceNamespace) : System.FilePath :=
@@ -118,12 +134,21 @@ public def collector (path : PublicFunctionPath) : Builder Unit :=
 public def score {m n} (t : Score.Table m n) : Builder Unit :=
   modify fun spec => {spec with scores := spec.scores.push t.decl}
 
+private def resource (r : JsonResource) : Builder Unit :=
+  modify fun spec => {spec with resources := spec.resources.push r}
+
 /-- Register a native JSON resource using the value's host encoder. Category and path
 may contain multiple validated segments. Supply {lit}`ns := some "minecraft"` to
 select a namespace other than this pack's. -/
 public def json {α : Type u} [Lean.ToJson α] (category path : ResourcePath) (value : α)
     (ns : Option ResourceNamespace := none) : Builder Unit :=
-  modify fun spec => {spec with resources := spec.resources.push ⟨ns, category, path, Lean.toJson value⟩}
+  resource ⟨ns, path, .json category (Lean.toJson value)⟩
+
+/-- Register a closed integer or float provider at `path` in `ns` or the effective
+pack namespace. Artifact assembly validates its constants and encodes the expression. -/
+public def numberProvider {d : NumberProvider.Domain} (path : ResourcePath)
+    (value : NumberProvider.Number d) (ns : Option ResourceNamespace := none) : Builder Unit :=
+  resource ⟨ns, path, .number value⟩
 
 public def build (settings : Settings) (body : Builder Unit) : Spec :=
   (body.run { settings }).2

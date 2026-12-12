@@ -2,9 +2,11 @@ module
 
 import Oria.Proofs.Fixtures.RecursionRuntime
 import Oria.Proofs.BackendUtil
+import Oria.Compiler.Analysis.Demand
 import Oria.Compiler.RegAlloc
 meta import Oria.Proofs.Fixtures.RecursionRuntime
 meta import Oria.Proofs.BackendUtil
+meta import Oria.Compiler.Analysis.Demand
 meta import Oria.Compiler.RegAlloc
 
 namespace Oria.Proofs.Recursion
@@ -52,6 +54,24 @@ run_cmd do
   unless calls == 2 do throwError "non-tail recursive calls were changed"
   let .ok plan := RegAlloc.build 0 machine | throwError "recursive spill allocation failed"
   unless (plan.functions.get index).slots > 0 do throwError "recursive values have no spill slots"
+
+-- The two calls observe x and y separately. Swapping y and z on the inner self-call
+-- widens both recursive returns to x, y, z while spare stays dead.
+run_cmd do
+  let ⟨source, machine⟩ ← BackendUtil.compile #[⟨_, capture.ref⟩]
+  let demand := Analysis.Demand.analyze machine
+  let caller ← member source machine.table ``capture
+  let entry := (machine.definitionAt caller).entry.index
+  let outputs := (Analysis.Demand.blockInfo machine demand caller entry).outputs
+  unless outputs == #[1, 2, 0, 0] do
+    throwError "expected distinct x and y call results followed by two scopes, got {outputs}"
+  -- A fallible storeResult body needs both the success bit and the payload.
+  for (name, expected) in [(``exchange, 0b0011), (.num ``exchange 0, 0b0111),
+      (.num ``exchange 1, 0b0111), (.num ``capture 0, 0b01), (.num ``capture 1, 0b11)] do
+    let index ← member source machine.table name
+    let actual := (Analysis.Demand.functionInfo machine demand index).result.toNat
+    unless actual == expected do
+      throwError "{name} expected result mask {expected}, got {actual}"
 
 run_cmd do
   for (ref, name) in [(⟨_, countdown.ref⟩, ``countdown), (⟨_, checkedLoop.ref⟩, ``checkedLoop)] do

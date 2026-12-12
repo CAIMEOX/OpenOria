@@ -23,6 +23,12 @@ Ordinary Oria arithmetic retains its own semantics and compilation path.
 host diagnostics for expressions whose constants are computed during construction.
 Requirements come from constructor summaries; named resources remain conservative.
 
+Storage providers take a fixed `Nbt.Path Int32` and read command storage at evaluation time.
+If the path selects exactly one numeric tag, the provider converts it to its numeric domain.
+Otherwise `Number.storage` yields zero and `Number.storageOr` evaluates its fallback.
+The fallback can use runtime inputs. Its constants are checked at construction time even
+when a stored value will be available.
+
 For expressions that reuse a computed value, [NumberProvider.Calc](##Oria.NumberProvider.Calc)
 builds ordered assignments and references at host construction time. The consumer chooses
 the storage locations and emits the assignments before evaluating the result.
@@ -139,6 +145,29 @@ private theorem unary_encodable {d e : Oria.NumberProvider.Domain}
     Calculation.InputsEncodable (Oria.NumberProvider.Number.input x) :=
   private_decl% (of_decide_eq_true rfl)
 
+/-- A reference has a validated ID and carries no numeric constants to check. -/
+@[simp] public theorem Calculation.reference_encodable {d : Oria.NumberProvider.Domain}
+    (ref : Oria.NumberProvider.Ref d) :
+    Calculation.InputsEncodable (Oria.NumberProvider.Number.reference ref) :=
+  private_decl% (by cases ref <;> cases d <;> exact of_decide_eq_true rfl)
+
+/-- A storage ID and a path with signed I32 indices can always be encoded. -/
+@[simp] public theorem Calculation.storage_encodable {d : Oria.NumberProvider.Domain}
+    (id : ResourceId) (path : Nbt.Path Int32) :
+    Calculation.InputsEncodable (Oria.NumberProvider.Number.storage (domain := d) id path) :=
+  private_decl% Calculation.reference_encodable (.storage id path)
+
+/-- A storage read with a fallback validates exactly the fallback's constants. -/
+@[simp] public theorem Calculation.storageOr_encodable {d : Oria.NumberProvider.Domain}
+    (id : ResourceId) (path : Nbt.Path Int32) (fallback : Oria.NumberProvider.Number d (Val Int32)) :
+    Calculation.InputsEncodable (Oria.NumberProvider.Number.storageOr id path fallback) ↔
+      Calculation.InputsEncodable fallback := private_decl% (by
+  obtain ⟨term, needs⟩ := fallback
+  cases h : term.encode inputsEncoding <;>
+    simp [Calculation.InputsEncodable, Calculation.ofInputs, Oria.NumberProvider.Number.storageOr,
+      Oria.NumberProvider.Number.encode, Oria.NumberProvider.Term.encode, h,
+      Except.mapError, Bind.bind, Pure.pure, Except.pure, Except.bind])
+
 /-- Integer constant validation is exactly signed I32 representability. -/
 @[simp] public theorem Calculation.int_encodable (n : Int) :
     Calculation.InputsEncodable (Oria.NumberProvider.Number.intConstant n) ↔
@@ -222,7 +251,7 @@ private def inputFragment {d : Oria.NumberProvider.Domain}
   | .error _ => False.elim (by simp [Calculation.InputsEncodable, result] at valid)
 
 /-- Construct a staged calculation with a proof that its host encoding succeeds.
-Automatic proofs cover integer inputs and numerals, binary addition, subtraction,
+Automatic proofs cover references, storage reads, integer inputs and numerals, binary addition, subtraction,
 multiplication and division, floor division and modulo, and explicit integer-to-float
 conversion followed by square root. Other provider constructors and native floating-point
 constants use a supplied validity proof or host diagnostics with {name}`Calculation.ofInputs`.
@@ -231,6 +260,8 @@ constants use a supplied validity proof or host diagnostics with {name}`Calculat
 open Oria Oria.Std Oria.Std.Command.Arg Oria.NumberProvider
 example (n : Val Int32) : Calculation :=
   Calculation.inputs (Number.floorMod (Number.input n) 16)
+example (n : Val Int32) : Calculation :=
+  Calculation.inputs (Number.storageOr "demo:data" ((Nbt.Path.key "values").at (-1)) (Number.input n))
 ```
 -/
 public def Calculation.inputs {d : Oria.NumberProvider.Domain}

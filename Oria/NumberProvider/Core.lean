@@ -1,6 +1,8 @@
 module
 
 public import Oria.Datapack.ResourceId
+public import Oria.Nbt.Basic
+public import Oria.NumberProvider.Cost
 public import Init.Data.Float.Float32
 public import Init.Data.OfScientific
 public import Oria.Effect.Labels
@@ -12,14 +14,28 @@ public inductive Domain where
   | float
   deriving BEq, DecidableEq, Hashable, Repr
 
-public structure Ref (domain : Domain) where
-  id : Oria.ResourceId
+/-- A numeric operand read at evaluation time. The domain selects the native
+integer or float conversion for both registry and storage reads. -/
+public inductive Ref (domain : Domain) where
+  /-- A named provider in the corresponding registry. -/
+  | named (id : Oria.ResourceId)
+  /-- A number in command storage, selected by a static NBT path. -/
+  | storage (id : Oria.ResourceId) (path : Nbt.Path Int32)
   deriving BEq, DecidableEq, Repr
 
 namespace Ref
 
-public def named {domain : Domain} (id : Oria.ResourceId) : Ref domain :=
-  ⟨id⟩
+/-- A storage read needs no implicit entity or location. External provider
+definitions retain the conservative context requirement. -/
+@[expose] public def requirements {domain : Domain} : Ref domain → ReqRow
+  | .named _ => Req.all
+  | .storage _ _ => Req.none
+
+@[simp] public theorem named_requirements {domain : Domain} (id : Oria.ResourceId) :
+    (named (domain := domain) id).requirements = Req.all := rfl
+
+@[simp] public theorem storage_requirements {domain : Domain} (id : Oria.ResourceId)
+    (path : Nbt.Path Int32) : (storage (domain := domain) id path).requirements = Req.none := rfl
 
 end Ref
 
@@ -63,6 +79,7 @@ mutual
     | intConstant : Int → Term v .int
     | floatConstant : Float32 → Term v .float
     | reference : {domain : Domain} → Ref domain → Term v domain
+    | storageOr : {domain : Domain} → Oria.ResourceId → Nbt.Path Int32 → Term v domain → Term v domain
     | unary : {input output : Domain} → Unary input output → Term v input → Term v output
     | binary : {domain : Domain} → Binary domain → Term v domain → Term v domain → Term v domain
     | aggregate : {domain : Domain} → Aggregate domain → Terms v domain → Term v domain
@@ -114,7 +131,18 @@ public def floatConstant (value : Float32) : Number .float v :=
   ⟨.floatConstant value, Req.none⟩
 
 public def reference {domain : Domain} (ref : Ref domain) : Number domain v :=
-  ⟨.reference ref, Req.all⟩
+  ⟨.reference ref, ref.requirements⟩
+
+/-- Read the single numeric tag selected by a storage path. Missing, nonnumeric,
+and multiple matches yield zero. Indices are signed 32-bit values. -/
+public def storage {domain : Domain} (id : Oria.ResourceId) (path : Nbt.Path Int32) : Number domain v :=
+  reference (.storage id path)
+
+/-- Read a storage operand, evaluating a same-domain fallback only when the path
+does not select exactly one numeric tag. Its context must be available on either path. -/
+public def storageOr {domain : Domain} (id : Oria.ResourceId) (path : Nbt.Path Int32)
+    (fallback : Number domain v) : Number domain v :=
+  ⟨.storageOr id path fallback.term, fallback.needs⟩
 
 private def terms {domain : Domain} (head : Number domain v) : List (Number domain v) → Terms v domain
   | [] => .one head.term
@@ -225,7 +253,14 @@ public def binomial (n : Number .int v) (p : Number .float v) : Number .int v :=
     (floatConstant (v := v) n).requirements = Req.none := private_decl% (by rfl)
 
 @[simp] public theorem reference_requirements {d : Domain} (ref : Ref d) :
-    (reference (v := v) ref).requirements = Req.all := private_decl% (by rfl)
+    (reference (v := v) ref).requirements = ref.requirements := private_decl% (by rfl)
+
+@[simp] public theorem storage_requirements {d : Domain} (id : Oria.ResourceId) (path : Nbt.Path Int32) :
+    (storage (domain := d) (v := v) id path).requirements = Req.none := private_decl% (by rfl)
+
+@[simp] public theorem storageOr_requirements {d : Domain} (id : Oria.ResourceId) (path : Nbt.Path Int32)
+    (fallback : Number d v) :
+    (storageOr id path fallback).requirements = fallback.requirements := private_decl% (by rfl)
 
 @[simp] public theorem sub_requirements {d : Domain} (x y : Number d v) :
     (sub x y).requirements = x.requirements ||| y.requirements := private_decl% (by rfl)
@@ -376,22 +411,87 @@ private def referenceSet : {domain : Domain} → Ref domain → References
   | .int, ref => ⟨[ref], []⟩
   | .float, ref => ⟨[], [ref]⟩
 
+-- Analyze the private, indexed terms once per query. The same bottom-up fold
+-- supports reference collection, open-expression costs and closed subtree counts.
 mutual
-  private def Term.references {domain : Domain} : Term v domain → References
-    | .input _ | .intConstant _ | .floatConstant _ => References.empty
-    | .reference ref => referenceSet ref
-    | .unary _ number => number.references
-    | .binary _ left right | .uniform left right | .binomial left right =>
-        left.references.merge right.references
-    | .aggregate _ inputs => inputs.references
+  private def Term.foldM {m : Type → Type} [Monad m] {a : Type}
+      (visit : {d : Domain} → Term v d → List a → m a) {d : Domain}
+      (term : Term v d) (atChild : Nat → m a → m a := fun _ => id) : m a := do
+    let children : m (List a) := match term with
+      | .input _ | .intConstant _ | .floatConstant _ | .reference _ => pure []
+      | .storageOr _ _ fallback => do pure [← atChild 0 (fallback.foldM visit atChild)]
+      | .unary _ arg => do pure [← atChild 0 (arg.foldM visit atChild)]
+      | .binary _ l r | .uniform l r | .binomial l r => do
+          pure [← atChild 0 (l.foldM visit atChild), ← atChild 1 (r.foldM visit atChild)]
+      | .aggregate _ args => args.foldM visit atChild 0
+    visit term (← children)
 
-  private def Terms.references {domain : Domain} : Terms v domain → References
-    | .one term => term.references
-    | .cons term rest => term.references.merge rest.references
+  private def Terms.foldM {m : Type → Type} [Monad m] {a : Type}
+      (visit : {d : Domain} → Term v d → List a → m a) {d : Domain}
+      (atChild : Nat → m a → m a) (i : Nat) : Terms v d → m (List a)
+    | .one term => do pure [← atChild i (term.foldM visit atChild)]
+    | .cons term rest => do
+        pure ((← atChild i (term.foldM visit atChild)) :: (← rest.foldM visit atChild (i + 1)))
 end
+
+private def Term.references {d : Domain} (term : Term v d) : References :=
+  Id.run <| term.foldM fun {dom} t children =>
+    let own := match t with
+      | .reference ref => referenceSet ref
+      | .storageOr id path _ => referenceSet (.storage (domain := dom) id path)
+      | _ => References.empty
+    pure (own.merge (children.foldr References.merge References.empty))
+
+private def Term.measure {d : Domain} (t : Term v d) (children : List Cost) : Cost :=
+  let below := children.foldl Cost.merge {}
+  let c := { below with depth := below.depth + 1 }
+  match t with
+  | .input _ => { c with inputs := 1 }
+  | .intConstant _ | .floatConstant _ => { c with constants := 1 }
+  | .reference (.named _) => { c with namedReads := 1 }
+  | .reference (.storage _ _) => { c with storageReads := 1 }
+  | .storageOr .. => { c with storageReads := c.storageReads + 1, fallbacks := c.fallbacks + 1 }
+  | .uniform .. | .binomial .. => { c with samples := c.samples + 1 }
+  | .unary .sin _ | .unary .cos _ | .unary .sqrt _ | .binary .pow _ _ | .aggregate .length _ =>
+      { c with operations := c.operations + 1, mathCalls := c.mathCalls + 1 }
+  | .unary .. | .binary .. | .aggregate .. => { c with operations := c.operations + 1 }
 
 namespace Number
 
+/-- Count expanded expression nodes. Every use of a shared Lean value is counted
+separately. Storage fallbacks are included and external references count as leaves. -/
+public def cost {d : Domain} (number : Number d v) : Cost :=
+  Id.run <| number.term.foldM fun t children => pure (t.measure children)
+
+@[simp] public theorem storage_cost {d : Domain} (id : Oria.ResourceId) (path : Nbt.Path Int32) :
+    (storage (domain := d) (v := v) id path).cost = { storageReads := 1, depth := 1 } :=
+  private_decl% (by rfl)
+
+@[simp] public theorem reference_cost {d : Domain} (id : Oria.ResourceId) :
+    (reference (domain := d) (v := v) (.named id)).cost = { namedReads := 1, depth := 1 } :=
+  private_decl% (by rfl)
+
+@[simp] public theorem input_cost (x : v) :
+    (input x).cost = { inputs := 1, depth := 1 } := private_decl% (by rfl)
+
+/-- Both operands contribute separately, even when they name the same value. -/
+@[simp] public theorem mul_storageReads {d : Domain} (x y : Number d v) :
+    (x * y).cost.storageReads = x.cost.storageReads + y.cost.storageReads := private_decl% (by
+  change (mul x [y]).cost.storageReads = _
+  simp [cost, mul, aggregate, terms, Term.foldM, Terms.foldM, Term.measure, Cost.merge])
+
+@[simp] public theorem add_storageReads {d : Domain} (x y : Number d v) :
+    (x + y).cost.storageReads = x.cost.storageReads + y.cost.storageReads := private_decl% (by
+  change (add x [y]).cost.storageReads = _
+  simp [cost, add, aggregate, terms, Term.foldM, Terms.foldM, Term.measure, Cost.merge])
+
+@[simp] public theorem storageOr_storageReads {d : Domain} (id : Oria.ResourceId) (path : Nbt.Path Int32)
+    (fallback : Number d v) :
+    (storageOr id path fallback).cost.storageReads = fallback.cost.storageReads + 1 :=
+  private_decl% (by simp [cost, storageOr, Term.foldM, Term.measure, Cost.merge])
+
+/-- Unique storage and registry references in first-use order, including the
+references needed by conditional fallbacks. -/
 public def references {domain : Domain} (number : Number domain v) : References :=
   number.term.references.deduplicate
 

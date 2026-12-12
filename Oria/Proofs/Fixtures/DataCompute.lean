@@ -12,7 +12,9 @@ namespace Oria.Proofs.Fixtures.DataCompute
 open Oria.Std Oria.Std.Command.Arg Oria.Datapack
 open Oria.NumberProvider (Number)
 
-private def store : DataTarget := .storage "dctest:data"
+private def dataId : ResourceId := "dctest:data"
+private def store : DataTarget := .storage dataId
+private def providerRoot : Nbt.Path Int32 := .key "root"
 private def path (key : String) : Nbt.Query := (Nbt.Path.key "root").field key
 private def points : Command.Objective := "dctest.oria"
 private def dataGrade : Grade := ⟨Req.none, Eff.world ||| Eff.scoreboardRead ||| Eff.random ||| Eff.failure⟩
@@ -66,6 +68,9 @@ private def dynamic : Prog dynamicGrade Int32 := do
   if overflow then Prog.fail
   let root ← Compute.runInputs .default (Number.sqrt (Number.fromInt (Number.input n)))
   Scoreboard.set (.named "#dynamic_root") points (.dynamic root)
+  let fallback ← Compute.runInputs .default (Number.storageOr dataId (providerRoot.field "absent")
+    (Number.input n + Number.storage dataId ((providerRoot.field "xs").at (-1))))
+  Scoreboard.set (.named "#fallback") points fallback
   Data.modify store (path "xs") (.insert (.dynamic n)) (.ofNbt (7 : Int32))
   return 0
 
@@ -84,6 +89,10 @@ private def compute : Prog worldGrade Int32 := do
   Scoreboard.set (.named "#float_scaled") points (.dynamic scaled)
   let named ← Compute.run .default (.integer (.named "oria_test:nine"))
   Scoreboard.set (.named "#named") points (.dynamic named)
+  let storedInt ← Compute.run .default (.integer (.named "dctest:stored"))
+  Scoreboard.set (.named "#stored_int") points storedInt
+  let storedFloat ← Compute.scaled .default (.named "dctest:stored") 2
+  Scoreboard.set (.named "#stored_float") points storedFloat
   Data.modify store (path "integer") .set (.compute .default (.integer (.ofNbt (12 : Int32))))
   Data.modify store (path "float") .set (.compute .default (.float (.ofNbt (3.5 : Float))))
   return 0
@@ -140,6 +149,8 @@ public def specimen : Spec := build {
     description := "Data and Compute acceptance"
     registerBudget := 6
   } do
+    numberProvider "stored" (Number.storageOr dataId (providerRoot.field "n") 42 : Number .int)
+    numberProvider "stored" (Number.storage dataId (providerRoot.field "n") : Number .float)
     entry "storage" storageEntry.ref
     entry "dynamic" dynamicEntry.ref
     entry "compute" computeEntry.ref

@@ -40,6 +40,19 @@ private def checkProfile (report : Json) (pack : FilePath) : IO Unit := do
   let rows ← IO.ofExcept (report.getObjValAs? (Array Json) "sources")
   let owned ← rows.foldlM (init := 0) fun n row => do return n + (← stat row "commands")
   check (owned + (← stat report "runtimeCommands") == lines) "source and runtime charges partition physical commands"
+  let providers ← IO.ofExcept (report.getObjVal? "providers")
+  let #[row] ← IO.ofExcept (providers.getObjValAs? (Array Json) "entries")
+    | throw (.userError "expected one typed provider in the consumer profile")
+  let file ← IO.ofExcept (row.getObjValAs? String "file")
+  check (file == "data/consumer/context_float_provider/speed_squared.json" &&
+    (← (pack / file).pathExists)) "the profiled provider is installed in the float registry"
+  let total ← IO.ofExcept (providers.getObjVal? "total")
+  check ((← stat total "nodes") == 9 && (← stat total "storageReads") == 6 &&
+    (← stat total "mathCalls") == 2) "both uses of length contribute to the expanded tree"
+  let repeated ← IO.ofExcept (row.getObjVal? "repetition")
+  check ((← IO.ofExcept (repeated.getObjValAs? (List Nat) "firstPath")) == [0] &&
+    (← stat repeated "savedReads") == 1 && (← stat repeated "savedOperations") == 1)
+    "the first operand identifies the repeated length and its estimated savings"
 
 private def checkRegions (reports output : FilePath) : IO Unit := do
   let t ← IO.ofExcept ((← readJson (reports / "Game.preview.report.json")).getObjVal? "task")

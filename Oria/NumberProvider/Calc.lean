@@ -90,6 +90,48 @@ public def run (body : Calc d v key α) (reference : Slot key → Ref d)
     (steps : Array (Slot key × Number d v) := #[]) : α × Array (Slot key × Number d v) :=
   (body reference).run steps
 
+/-- Static work recorded by a calculation. A temporary is an explicit materialization
+and a named write updates a caller-selected output. -/
+public structure Summary where
+  /-- Assignments to automatically allocated temporary slots. -/
+  temporaries : Nat := 0
+  /-- Named writes, counting repeated updates individually. -/
+  outputs : Nat := 0
+  /-- Expanded work across the recorded right-hand sides. -/
+  cost : Cost := {}
+  deriving Repr
+
+/-- Summarize the ordered assignments returned by {name}`run`. Only recorded assignments
+contribute. The result of a calculation can be an arbitrary Lean value. The consumer
+accounts for any additional uses of that value.
+
+```lean
+open Oria.NumberProvider
+open scoped Oria.NumberProvider.Calc
+
+example (x y : F32) (read : Calc.Slot String → Ref .float) :=
+  let work : Calc .float Empty String Unit := do
+    let product : F32 ← x * y
+    Calc.output "total" (product + product)
+  Calc.summarize (work.run read).2
+```
+-/
+public def summarize (steps : Array (Slot key × Number d v)) : Summary :=
+  steps.foldl (init := {}) fun summary (slot, value) =>
+    let next := { summary with cost := summary.cost.merge value.cost }
+    match slot with
+    | .temp _ => { next with temporaries := next.temporaries + 1 }
+    | .named _ => { next with outputs := next.outputs + 1 }
+
+/-- Every assignment contributes exactly once to the two write counts. -/
+public theorem summarize_writes (steps : Array (Slot key × Number d v)) :
+    (summarize steps).temporaries + (summarize steps).outputs = steps.size := private_decl% (by
+  unfold summarize
+  refine Array.foldl_induction (fun n (s : Summary) => s.temporaries + s.outputs = n) rfl ?_
+  intro i s h
+  cases e : steps[i] with
+  | mk slot value => cases slot <;> simp only <;> omega)
+
 /-- A pure result preserves all preceding assignments. -/
 public theorem run_pure (value : α) (reference : Slot key → Ref d)
     (steps : Array (Slot key × Number d v)) :

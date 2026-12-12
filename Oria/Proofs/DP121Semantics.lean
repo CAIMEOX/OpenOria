@@ -105,6 +105,23 @@ private def macroEnv {schema : MacroSchema}
     some (Args.tabulate schema.fields (fun i => (macroValue source storage i).get (h i)))
   else none
 
+private def fixedSources (count : Nat) (mode : ChainMode)
+    (test : Option (Scores → Storage → Option (ExternalResult Scores Storage Nat)))
+    (body : Scores → Storage → Option (ExternalResult Scores Storage Nat))
+    (scores : Scores) (storage : Storage) : Option (ExternalResult Scores Storage Nat) := do
+  let mut state : ExternalResult Scores Storage Nat := ⟨scores, storage, mode.empty, #[]⟩
+  let mut survivors := count
+  if let some check := test then
+    survivors := 0
+    for _ in [:count] do
+      let result ← check state.scores state.storage
+      state := {result with flow := mode.empty, trace := state.trace ++ result.trace}
+      if result.flow.receipt.any (fun outcome => outcome.result != 0) then survivors := survivors + 1
+  for _ in [:survivors] do
+    let result ← body state.scores state.storage
+    state := {result with trace := state.trace ++ result.trace}
+  return state
+
 private def countingModel : Model where
   Scores := Scores
   Storage := Storage
@@ -119,7 +136,7 @@ private def countingModel : Model where
   native := fun _ _ mode cb s t => ExternalResult.deliver mode cb s t (.succeeded 0) #[0]
   schedule := fun _ mode cb s t => ExternalResult.deliver mode cb s t (.succeeded 0) #[0]
   commandLimit := fun scores => ⟨scores, .succeeded 65536, #[0]⟩
-  execute := fun _ _ mode cb body s t => body mode cb s t
+  execute := fun _ _ mode cb test body => fixedSources 1 mode test (body mode cb)
   condition := scoreCondition
   storeScore := fun target value scores => updateScore scores target value
   storeStorage := fun target value storage => updateStorage storage target value
@@ -249,7 +266,7 @@ private theorem countingModel_lawful : LawfulModel countingModel where
       change macroValue source storage i = some (env.get i) at equal
       simp [equal]
     change macroEnv source storage = some env
-    simp only [macroEnv, dif_pos present]
+    simp only [macroEnv, dite_eq_left present]
     apply congrArg some
     apply Args.ext
     intro position
@@ -261,29 +278,25 @@ private theorem lawful_set_observation
     (scores : Scores) (target : Score) (value : Int32) :
     countingModel.score? target
         (countingModel.scoreboard (.set target value) scores).state = some value := by
-  rw [countingModel_lawful.setScores]
-  simp [countingModel]
+  simpa [countingModel] using countingModel_lawful.setScores target value scores target
 
 private theorem lawful_get_observation
     (scores : Scores) (target : Score) :
     (countingModel.scoreboard (.get target) scores).outcome =
-      .succeeded (scores target) := by
-  rw [countingModel_lawful.getOutcome]
-  rfl
+      .succeeded (scores target) :=
+  countingModel_lawful.getOutcome target scores
 
 private theorem lawful_store_observation
     (scores : Scores) (target : Score) (value : Int32) :
     countingModel.score? target (countingModel.storeScore target value scores) =
       some value := by
-  rw [countingModel_lawful.storeScore]
-  simp
+  simpa using countingModel_lawful.storeScore target value scores target
 
 private theorem lawful_condition_observation
     (scores : Scores) (target : Score) (range : IntRange) :
     countingModel.condition (.matches target range) scores =
-      IntRange.contains range (scores target) := by
-  rw [countingModel_lawful.matchesCondition]
-  rfl
+      IntRange.contains range (scores target) :=
+  countingModel_lawful.matchesCondition target range scores
 
 private theorem lawful_decode_observation {schema : MacroSchema}
     (source : MacroSource schema)
@@ -404,23 +417,23 @@ private def twoSources : Model := { countingModel with
   Scores := Scores
   Storage := Storage
   Trace := Nat
-  execute := fun _ _ mode cb body s t => do
-    let first ← body mode cb s t
-    let last ← body mode cb first.scores first.storage
-    return {last with trace := first.trace ++ last.trace} }
+  execute := fun _ _ mode cb test body => fixedSources 2 mode test (body mode cb) }
 
-/-- A source's result is written to x before the next source evaluates y += x. -/
+/-- Both function conditions finish before either body writes its result to x.
+The second body observes the first body's stored result. -/
 private theorem fork_observes_first_store (scope : FragmentInvocation .plain) (f : FunctionRef .plain)
-    (x y : Score) (distinct : x ≠ y) :
+    (x y : Score) (distinct : x ≠ y) (guarded : Bool) :
     let s : State twoSources := ⟨fun v => if v = x then 5 else 1, fun _ => 0, #[]⟩
     let code : Code := ⟨fun {kind} _ => match kind with
       | .plain => .plain #[.returnRun (.scoreboard (.operation y .add x))]
       | .macro _ => .macro #[]⟩
-    (evalCommand (mode := .plain) twoSources code 8 () s (.store .result (.score x) (.execute scope f))).map
-      (·.state.scores x) = some 12 := by
-  simp [evalCommand, evalWith, evalBody, evalPlainLines, twoSources, countingModel, scoreResult,
+    (evalCommand (mode := .plain) twoSources code 8 () s (.store .result (.score x)
+      (.execute scope f (if guarded then some f else none)))).map
+      (·.state.scores x) = some (if guarded then 32 else 12) := by
+  have range : List.range' 0 2 = [0, 1] := by decide
+  cases guarded <;> simp [evalCommand, evalWith, evalBody, evalPlainLines, twoSources, countingModel, fixedSources, range, scoreResult,
     scoreOperation, materializeScore, updateScore, State.applyScore, State.applyExternal,
     State.deliver, State.notify, Result.fromCall, Callback.seq, Callback.ignore, Model.storeCallback,
-    ChainMode.finish, StoreKind.value, Outcome.succeeded, Ne.symm distinct]
+    ChainMode.finish, Flow.receipt, StoreKind.value, Outcome.succeeded, Ne.symm distinct]
 
 end Oria.Proofs.DP121Semantics

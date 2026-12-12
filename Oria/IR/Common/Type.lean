@@ -22,6 +22,8 @@ mutual
     | ref (element : ObjTy)
     | data (id : TypeId)
     | nbt (tag : Option Nbt.Tag)
+    /-- An owned immutable copy with its complete native schema. -/
+    | snapshot (schema : Nbt.Schema)
     | nbtRef (schema : Nbt.Schema)
     deriving Hashable, Repr
 end
@@ -42,6 +44,8 @@ mutual
       exact decidable_of_iff (a = b) (by simp)
     · rename_i a b
       let _ := eqId a b
+      exact decidable_of_iff (a = b) (by simp)
+    · rename_i a b
       exact decidable_of_iff (a = b) (by simp)
     · rename_i a b
       exact decidable_of_iff (a = b) (by simp)

@@ -26,11 +26,17 @@ private def operands {σ : Type} {as : List ObjTy} (ctx : Context σ) : Args Exp
     let v ← expression ctx.locals x
     pure (.cons v (← operands ctx xs))
 
-private theorem observe_encoded {σ : Type} (ctx : Context σ) (x : Val Int32) :
-    expression ctx.locals (revealEncoded (x : EncodedVal .i32)) = observe ctx x := by
+private theorem observe_encoded {σ A : Type} {r a} [Object A a] (ctx : Context σ) (x : Val A r) :
+    expression ctx.locals (revealEncoded (x : EncodedVal a)) = observe ctx x := by
   change expression ctx.locals (EncodedVal.expr (makeEncodedVal x.expr)) = _
   simp only [EncodedVal.expr, makeEncodedVal, Sealed.get_mk]
   rfl
+
+/-- Viewing a typed snapshot at its outer tag preserves its source denotation in every scope. -/
+@[simp] public theorem observe_asData {σ A : Type} [r : Nbt.Repr A] {k : Region}
+    (ctx : Context σ) (snap : Val (Nbt.Snapshot A) k) :
+    observe ctx (Nbt.asData snap) = (observe ctx snap).map snapshotData :=
+  private_decl% (by simp [observe, Nbt.asData, ofExpr, reveal, expression, unary])
 
 private theorem arguments_operands {σ α : Type} {as : List ObjTy} (ctx : Context σ) (xs : Args Expr as)
     (k : Args Value as → Action σ α) : arguments ctx.locals xs k = supply (operands ctx xs) k := by
@@ -88,6 +94,11 @@ private theorem lookup_right {as bs : List ObjTy} {a : ObjTy} (x : Scope.Var Uni
     change ((x.weakenMany _).weaken _).lookup (.cons x' (xs.append ys)) = x.lookup ys
     rw [Scope.Var.lookup_weaken]
     exact ih
+
+private theorem lookup_single {as : List ObjTy} {a : ObjTy} (xs : Args Value as) (v : Value a) :
+    ((Scope.Var.head (Γ := []) (a := a) (o := Unit)).weakenMany as).lookup
+      (xs.append (.cons v .nil)) = v :=
+  (lookup_right Scope.Var.head xs (.cons v .nil)).trans (Scope.Var.lookup_head v .nil)
 
 private theorem resolve_left {as bs : List ObjTy} (p : IR.Nbt.Path (Scope.Var Unit as .i32))
     (xs : Args Value as) (ys : Args Value bs) :
@@ -152,7 +163,7 @@ private theorem capture_path {σ : Type} (ctx : Context σ) (ss : List (Nbt.Path
           | none => rfl
           | some vs =>
             simp [List.map_map, Function.comp_def, Scope.Var.lookup_weaken]
-            simp only [Nbt.PathSegment.map, Scope.Var.lookup_head]
+            simp only [Nbt.PathSegment.map, Nbt.PathSegment.bimap, Scope.Var.lookup_head]
 
 private theorem selectedPath_selection {W A B : Type} [Nbt.Repr A] [Nbt.Repr B]
     (ctx : Context (Store W)) (g : Nbt.Global A) (p : Nbt.Access (Val Int32) A B) :
@@ -166,7 +177,7 @@ private theorem selectedPath_selection {W A B : Type} [Nbt.Repr A] [Nbt.Repr B]
     simp only [input, List.mapM_map, Function.comp_def]
     congr 1
     funext step
-    cases step <;> simp [segment, Nbt.PathSegment.map, observe_encoded]
+    cases step <;> simp [segment, Nbt.PathSegment.map, Nbt.PathSegment.bimap, observe_encoded]
   rw [← mapped, ← eq]
   simp only [Nbt.selection, Nbt.base, IR.Nbt.Path.ofSegments, IR.Nbt.Path.map, IR.Nbt.abstractPath,
     Scope.Var.weakenMany, Args.append, input]
@@ -192,14 +203,18 @@ private theorem global_base {A B : Type} [Nbt.Repr A] [Nbt.Repr B] {g : Nbt.Glob
     {A : Type} → {r : Nbt.Repr A} → @Nbt.Source A r → Option Nbt.Any
   | _, _, @Nbt.Source.literal _ r v => some (@Nbt.ToNbt.toNbt _ r.toToNbt v)
   | _, _, .i32 x => (observe ctx x).map fun v => ⟨.int, .int v.word⟩
+  | a, r, @Nbt.Source.snapshot _ _ k x => (observe (A := Nbt.Snapshot a) (a := .snapshot r.schema) (r := k) ctx x).map
+      (taggedValue (s := r.schema))
+  | _, _, @Nbt.Source.native _ _ t k x _ => (observe (A := Nbt.Data (some t)) (a := .nbt (some t)) (r := k) ctx x).map nativeValueTag
+  | _, _, .quoted _ => none
 
 private theorem put_global {W A B C : Type} [Nbt.Repr A] [Nbt.Repr B] [Nbt.Repr C]
     (rely : Store W → Store W → Prop) (ctx : Context (Store W)) (g : Nbt.Global A)
-    (p : Nbt.Access (Val Int32) A B) (value : Nbt.Source C) (append : Bool)
+    (p : Nbt.Access (Val Int32) A B) (value : Nbt.Source C) (mode : IR.Nbt.Modify)
     {path : Selection} {tag : Nbt.Any}
     (known : selectedPath ctx p = some path) (payload : writeTag ctx value = some tag) :
-    denote (Store.model rely) ctx (Nbt.put (.global g) p value append) =
-      (if append then Store.appendAction else Store.writeAction) (.ofGlobal g) path tag := by
+    denote (Store.model rely) ctx (Nbt.put (.global g) p value mode) =
+      Store.modifyAction mode (.ofGlobal g) path tag := by
   replace known := (selectedPath_selection ctx g p).trans known
   unfold Nbt.put
   generalize eq : Nbt.selection (.global g) p = out at known ⊢
@@ -217,7 +232,7 @@ private theorem put_global {W A B C : Type} [Nbt.Repr A] [Nbt.Repr B] [Nbt.Repr 
       subst tag
       simp only [Nbt.source, IR.Nbt.abstractWrite]
       erw [denote_memory, memoryAction_nbt, operands_append, seen]
-      cases append <;> simp [operands, Args.map, supply, Store.model, globalMemory, IR.Nbt.Base.rename,
+      simp [operands, Args.map, supply, Store.model, globalMemory, globalNbtMemory, IR.Nbt.Base.rename,
         resolve_left, resolved, writeValue, IR.Nbt.Write.map, fromRef, StorageKey.ofGlobal]
     | i32 x =>
       cases observed : observe ctx x with
@@ -225,17 +240,34 @@ private theorem put_global {W A B C : Type} [Nbt.Repr A] [Nbt.Repr B] [Nbt.Repr 
       | some word =>
         have same : (⟨.int, .int word.word⟩ : Nbt.Any) = tag := by simpa [writeTag, observed] using payload
         subst tag
-        have observed : expression ctx.locals (revealEncoded (x : EncodedVal .i32)) = some word := by
-          change expression ctx.locals (EncodedVal.expr (makeEncodedVal x.expr)) = some word
-          simp only [EncodedVal.expr, makeEncodedVal, Sealed.get_mk]
-          exact observed
+        have expr := (observe_encoded ctx x).trans observed
         simp only [Nbt.source, IR.Nbt.abstractWrite]
         erw [denote_memory, memoryAction_nbt, operands_append, seen]
-        have arg : ((Scope.Var.head (Γ := []) (a := ObjTy.i32) (o := Unit)).weakenMany as).lookup
-            (vs.append (.cons word .nil)) = word :=
-          (lookup_right Scope.Var.head vs (.cons word .nil)).trans (Scope.Var.lookup_head word .nil)
-        cases append <;> simp [operands, Args.map, supply, Store.model, globalMemory, IR.Nbt.Base.rename,
-          resolve_left, resolved, writeValue, IR.Nbt.Write.map, fromRef, StorageKey.ofGlobal, observed, arg]
+        simp [operands, Args.map, supply, Store.model, globalMemory, globalNbtMemory, IR.Nbt.Base.rename,
+          resolve_left, resolved, writeValue, IR.Nbt.Write.map, fromRef, StorageKey.ofGlobal, expr, lookup_single]
+    | snapshot x =>
+      cases observed : observe ctx x with
+      | none => simp [writeTag, observed] at payload
+      | some word =>
+        have same : taggedValue word = tag := by simpa [writeTag, observed] using payload
+        subst tag
+        have expr := (observe_encoded ctx x).trans observed
+        simp only [Nbt.source, IR.Nbt.abstractWrite]
+        erw [denote_memory, memoryAction_nbt, operands_append, seen]
+        simp [operands, Args.map, supply, Store.model, globalMemory, globalNbtMemory, IR.Nbt.Base.rename,
+          resolve_left, resolved, writeValue, IR.Nbt.Write.map, fromRef, StorageKey.ofGlobal, expr, lookup_single]
+    | native x _ =>
+      cases observed : observe ctx x with
+      | none => simp [writeTag, observed] at payload
+      | some word =>
+        have same : nativeValueTag word = tag := by simpa [writeTag, observed] using payload
+        subst tag
+        have expr := (observe_encoded ctx x).trans observed
+        simp only [Nbt.source, IR.Nbt.abstractWrite]
+        erw [denote_memory, memoryAction_nbt, operands_append, seen]
+        simp [operands, Args.map, supply, Store.model, globalMemory, globalNbtMemory, IR.Nbt.Base.rename,
+          resolve_left, resolved, writeValue, IR.Nbt.Write.map, fromRef, StorageKey.ofGlobal, expr, lookup_single]
+    | quoted xs => cases payload
 
 /-- Verify a source {name}`Nbt.set` with its chosen address and native payload. The
 underlying action distinguishes an update, an unchanged value, and an invalid selection. -/
@@ -244,23 +276,31 @@ public theorem denote_set {W A B : Type} [Nbt.Repr A] [Nbt.Repr B]
     (p : Nbt.Access (Val Int32) A B) (value : Nbt.Source B) {path : Selection} {tag : Nbt.Any}
     (known : selectedPath ctx p = some path) (payload : writeTag ctx value = some tag) :
     denote (Store.model rely) ctx (Nbt.set g p value) = Store.writeAction (.ofGlobal g) path tag :=
-  private_decl% put_global rely ctx g p value false known payload
+  private_decl% put_global rely ctx g p value .set known payload
 
 /-- Verify a source {name}`Nbt.append` using the native list append action. -/
 public theorem denote_append {W A B : Type} [Nbt.Repr A] [Nbt.Repr B]
     (rely : Store W → Store W → Prop) (ctx : Context (Store W)) (g : Nbt.Global A)
     (p : Nbt.Access (Val Int32) A (Array B)) (value : Nbt.Source B) {path : Selection} {tag : Nbt.Any}
     (known : selectedPath ctx p = some path) (payload : writeTag ctx value = some tag) :
-    denote (Store.model rely) ctx (Nbt.append g p value) = Store.appendAction (.ofGlobal g) path tag :=
-  private_decl% put_global rely ctx g p value true known payload
+    denote (Store.model rely) ctx (Nbt.append g p value) = Store.modifyAction .append (.ofGlobal g) path tag :=
+  private_decl% put_global rely ctx g p value .append known payload
+
+/-- Verify a source {name}`Nbt.prepend` using the native list prepend action. -/
+public theorem denote_prepend {W A B : Type} [Nbt.Repr A] [Nbt.Repr B]
+    (rely : Store W → Store W → Prop) (ctx : Context (Store W)) (g : Nbt.Global A)
+    (p : Nbt.Access (Val Int32) A (Array B)) (value : Nbt.Source B) {path : Selection} {tag : Nbt.Any}
+    (known : selectedPath ctx p = some path) (payload : writeTag ctx value = some tag) :
+    denote (Store.model rely) ctx (Nbt.prepend g p value) = Store.modifyAction .prepend (.ofGlobal g) path tag :=
+  private_decl% put_global rely ctx g p value .prepend known payload
 
 private theorem transfer_global {W A B C D : Type} [Nbt.Repr A] [Nbt.Repr B] [Nbt.Repr C] [Nbt.Repr D]
     (rely : Store W → Store W → Prop) (ctx : Context (Store W))
     (dst : Nbt.Global A) (p : Nbt.Access (Val Int32) A B)
-    (src : Nbt.Global C) (q : Nbt.Access (Val Int32) C D) (append : Bool)
+    (src : Nbt.Global C) (q : Nbt.Access (Val Int32) C D) (mode : IR.Nbt.Modify)
     {dp sp : Selection} (atDst : selectedPath ctx p = some dp) (atSrc : selectedPath ctx q = some sp) :
-    denote (Store.model rely) ctx (Nbt.transfer (.global dst) p (.global src) q append) =
-      Store.copyAction (.ofGlobal dst) (.ofGlobal src) dp sp append := by
+    denote (Store.model rely) ctx (Nbt.transfer (.global dst) p (.global src) q mode) =
+      Store.copyAction (.ofGlobal dst) (.ofGlobal src) dp sp mode := by
   replace atDst := (selectedPath_selection ctx dst p).trans atDst
   replace atSrc := (selectedPath_selection ctx src q).trans atSrc
   unfold Nbt.transfer
@@ -280,7 +320,7 @@ private theorem transfer_global {W A B C D : Type} [Nbt.Repr A] [Nbt.Repr B] [Nb
       have dest' : resolve dest vs = dp := by simpa [left] using atDst
       have src' : resolve source ws = sp := by simpa [right] using atSrc
       erw [denote_memory, memoryAction_nbt, operands_append, left, right]
-      simp [supply, Store.model, globalMemory, IR.Nbt.Base.rename, resolve_left, resolve_right,
+      simp [supply, Store.model, globalMemory, globalNbtMemory, IR.Nbt.Base.rename, resolve_left, resolve_right,
         dest', src', fromRef, StorageKey.ofGlobal]
 
 /-- Verify {name}`Nbt.copy` using the values at the two source-selected addresses.
@@ -290,18 +330,38 @@ public theorem denote_copy {W A B C : Type} [Nbt.Repr A] [Nbt.Repr B] [Nbt.Repr 
     (dst : Nbt.Global A) (p : Nbt.Access (Val Int32) A B)
     (src : Nbt.Global C) (q : Nbt.Access (Val Int32) C B)
     {dp sp : Selection} (atDst : selectedPath ctx p = some dp) (atSrc : selectedPath ctx q = some sp) :
-    denote (Store.model rely) ctx (Nbt.copy dst p src q) = Store.copyAction (.ofGlobal dst) (.ofGlobal src) dp sp false :=
-  private_decl% transfer_global rely ctx dst p src q false atDst atSrc
+    denote (Store.model rely) ctx (Nbt.copy dst p src q) = Store.copyAction (.ofGlobal dst) (.ofGlobal src) dp sp .set :=
+  private_decl% transfer_global rely ctx dst p src q .set atDst atSrc
 
-/-- Verify {name}`Nbt.appendFrom` with the same read-before-write order as native copy. -/
+/-- Verify {name}`Nbt.appendFrom` with the source read before the destination is changed. -/
 public theorem denote_appendFrom {W A B C : Type} [Nbt.Repr A] [Nbt.Repr B] [Nbt.Repr C]
     (rely : Store W → Store W → Prop) (ctx : Context (Store W))
     (dst : Nbt.Global A) (p : Nbt.Access (Val Int32) A (Array B))
     (src : Nbt.Global C) (q : Nbt.Access (Val Int32) C B)
     {dp sp : Selection} (atDst : selectedPath ctx p = some dp) (atSrc : selectedPath ctx q = some sp) :
     denote (Store.model rely) ctx (Nbt.appendFrom dst p src q) =
-      Store.copyAction (.ofGlobal dst) (.ofGlobal src) dp sp true :=
-  private_decl% transfer_global rely ctx dst p src q true atDst atSrc
+      Store.copyAction (.ofGlobal dst) (.ofGlobal src) dp sp .append :=
+  private_decl% transfer_global rely ctx dst p src q .append atDst atSrc
+
+/-- Verify {name}`Nbt.prependFrom` with the source read before the destination is changed. -/
+public theorem denote_prependFrom {W A B C : Type} [Nbt.Repr A] [Nbt.Repr B] [Nbt.Repr C]
+    (rely : Store W → Store W → Prop) (ctx : Context (Store W))
+    (dst : Nbt.Global A) (p : Nbt.Access (Val Int32) A (Array B))
+    (src : Nbt.Global C) (q : Nbt.Access (Val Int32) C B)
+    {dp sp : Selection} (atDst : selectedPath ctx p = some dp) (atSrc : selectedPath ctx q = some sp) :
+    denote (Store.model rely) ctx (Nbt.prependFrom dst p src q) =
+      Store.copyAction (.ofGlobal dst) (.ofGlobal src) dp sp .prepend :=
+  private_decl% transfer_global rely ctx dst p src q .prepend atDst atSrc
+
+/-- Verify {name}`Nbt.appendAll` by appending the source elements in order. An empty source list fails. -/
+public theorem denote_appendAll {W A B C : Type} [Nbt.Repr A] [Nbt.Repr B] [Nbt.Repr C]
+    (rely : Store W → Store W → Prop) (ctx : Context (Store W))
+    (dst : Nbt.Global A) (p : Nbt.Access (Val Int32) A (Array B))
+    (src : Nbt.Global C) (q : Nbt.Access (Val Int32) C (Array B))
+    {dp sp : Selection} (atDst : selectedPath ctx p = some dp) (atSrc : selectedPath ctx q = some sp) :
+    denote (Store.model rely) ctx (Nbt.appendAll dst p src q) =
+      Store.copyAction (.ofGlobal dst) (.ofGlobal src) dp sp .appendAll :=
+  private_decl% transfer_global rely ctx dst p src q .appendAll atDst atSrc
 
 /-- Observe a typed global field or list element as its Lean value. Out-of-scope indices,
 missing selections and mismatched tags have no typed view. -/
@@ -383,6 +443,18 @@ private theorem inspect_global {W A B : Type} [Nbt.Repr A] [Nbt.Repr B]
   erw [denote_memory, memoryAction_nbt]
   rfl
 
+/-- Installing a named callee preserves the denotation of a typed global word read.
+Its operands and native memory action both belong to the caller's original model. -/
+public theorem readI32_withDefinition {σ A : Type} [Nbt.Repr A] (m : Model σ)
+    (recipe : McFunction.Internal.Recipe) (depth : Nat) (ctx : Context σ)
+    (g : Nbt.Global A) (p : Nbt.Access (Val Int32) A Int32) :
+    denote (m.withDefinition recipe depth) ctx (Nbt.readI32 g p) = denote m ctx (Nbt.readI32 g p) :=
+  private_decl% (by
+    change denote _ ctx (Nbt.inspect (.global g) p true) = denote _ ctx (Nbt.inspect (.global g) p true)
+    unfold Nbt.inspect Nbt.selection Nbt.base
+    dsimp only
+    erw [denote_memory, denote_memory, memoryAction_nbt])
+
 /-- A typed global read observes exactly the selected IntTag, or uses the native Failure exit
 for a missing element. The frame is unchanged. -/
 public theorem denote_readI32 {W A : Type} [Nbt.Repr A] (rely : Store W → Store W → Prop)
@@ -404,6 +476,32 @@ public theorem denote_length {W A B : Type} [Nbt.Repr A] [Nbt.Repr B] (rely : St
     rw [inspect_global, selectedAction, known]
     rfl)
 
+/-- The string length operation observes the selected native UTF-16 length. -/
+public theorem denote_stringLength {W A : Type} [Nbt.Repr A] (rely : Store W → Store W → Prop)
+    (ctx : Context (Store W)) (g : Nbt.Global A) (p : Nbt.Access (Val Int32) A String)
+    {path : Selection} (known : selectedPath ctx p = some path) :
+    denote (Store.model rely) ctx (Nbt.stringLength g p) = Store.readAction (.ofGlobal g) path false :=
+  private_decl% (by
+    change denote (Store.model rely) ctx (Nbt.inspect (.global g) p false) = _
+    rw [inspect_global, selectedAction, known]
+    rfl)
+
+/-- A typed global snapshot reads one native location and returns its data at the
+compile-time tag promised by the selected schema. -/
+public theorem denote_snapshot {W A B : Type} [Nbt.Repr A] [rb : Nbt.Repr B] (rely : Store W → Store W → Prop)
+    (ctx : Context (Store W)) (g : Nbt.Global A) (p : Nbt.Access (Val Int32) A B)
+    {path : Selection} (known : selectedPath ctx p = some path) :
+    denote (Store.model rely) ctx (Nbt.snapshot g p) = Store.snapshotAction rb.schema (.ofGlobal g) path :=
+  private_decl% (by
+    have step := selectedAction ctx g p (fun q => Store.snapshotAction rb.schema (.ofGlobal g) q)
+    rw [known] at step
+    unfold selectionAction at step
+    unfold Nbt.snapshot
+    unfold Nbt.selection Nbt.base at step ⊢
+    dsimp only at step ⊢
+    erw [denote_memory, memoryAction_nbt]
+    exact step)
+
 /-- Clearing a global list uses native replacement by an empty ListTag, including the
 unchanged-target exit when the previous list was already empty. -/
 public theorem denote_clear {W A B : Type} [Nbt.Repr A] [Nbt.Repr B] (rely : Store W → Store W → Prop)
@@ -411,14 +509,8 @@ public theorem denote_clear {W A B : Type} [Nbt.Repr A] [Nbt.Repr B] (rely : Sto
     {path : Selection} (known : selectedPath ctx p = some path) :
     denote (Store.model rely) ctx (Nbt.clear g p) = Store.writeAction (.ofGlobal g) path ⟨.list, .list .nil⟩ :=
   private_decl% (by
-    have read := selectedAction ctx g p (fun path => Store.writeAction (.ofGlobal g) path ⟨.list, .list .nil⟩)
-    rw [known] at read
-    unfold Nbt.clear
-    unfold selectionAction at read
-    unfold Nbt.selection Nbt.base at read ⊢
-    dsimp only at read ⊢
-    erw [denote_memory, memoryAction_nbt]
-    exact read)
+    change denote (Store.model rely) ctx (Nbt.set g p (.literal (#[] : Array B))) = _
+    exact denote_set rely ctx g p _ known (by simp [writeTag, Nbt.Repr.array_encode, Nbt.Values.ofValues]))
 
 /-- An IntTag read produces its payload without modifying any location. -/
 public theorem readI32_wp {W A : Type} [Nbt.Repr A] {rely : Store W → Store W → Prop}
@@ -465,7 +557,7 @@ public theorem set_ignore_wp {W A B : Type} [Nbt.Repr A] [Nbt.Repr B]
     {p : Nbt.Access (Val Int32) A B} {value : Nbt.Source B} {s t : Store W} {path : Selection}
     {tag : Nbt.Any} {Q : PostCond (Value .unit) (Shape (Store W))}
     (whereAt : selectedPath ctx p = some path) (payload : writeTag ctx value = some tag)
-    (replace : s.replace (.ofGlobal g) path tag = some t) (changed : (Q.1 .unit t).down)
+    (replace : s.replace (.ofGlobal g) path (nativeTag tag) = some t) (changed : (Q.1 .unit t).down)
     (unchanged : ∀ old, s.select (.ofGlobal g) path = some old → SameTagValue old tag → (Q.1 .unit s).down) :
     Satisfies (denote (Store.model rely) ctx (Nbt.set g p value).ignore) Q s := by
   apply ignore_wp
@@ -484,7 +576,8 @@ public theorem setI32_ignore_wp {W A : Type} [Nbt.Repr A] {rely : Store W → St
     Satisfies (denote (Store.model rely) ctx (Nbt.set g p (.i32 x)).ignore) Q s := by
   have oldTag := (Store.viewAt_int_iff whereAt).mp before
   obtain ⟨t, updated⟩ := Store.replace_of_select oldTag (⟨.int, .int word⟩ : Nbt.Any)
-  apply set_ignore_wp whereAt (by simp [writeTag, value, Value.word]) updated
+  apply set_ignore_wp (tag := ⟨.int, .int word⟩) whereAt (by simp [writeTag, value, Value.word])
+    (by simpa only [nativeTag_int] using updated)
   · exact next t ((Store.viewAt_int_iff whereAt).mpr (Store.select_replace_self updated)) (Store.frames_replace updated)
   · intro v previous eq
     rw [oldTag] at previous
@@ -510,7 +603,8 @@ public theorem setI32_field_ignore_wp {W A : Type} [Nbt.Repr A] {rely : Store W 
     rw [Store.viewAt, whereAt]
     exact old
   have oldTag := (Store.viewAt_int_iff whereAt).mp same
-  apply set_ignore_wp whereAt (by simp [writeTag, value, Value.word, tag]) replaced
+  apply set_ignore_wp (tag := tag) whereAt (by simp [writeTag, value, Value.word, tag])
+    (by simpa only [tag, nativeTag_int] using replaced)
   · exact next t view (Store.frames_replace replaced)
   · intro raw found eq
     rw [oldTag] at found
@@ -541,14 +635,15 @@ public theorem setI32_index_ignore_wp {W A : Type} [Nbt.Repr A] {rely : Store W 
     change decodeView (s.select (.ofGlobal g) ([.key f.key] ++ [.index (.ofNat i)])) = _
     rw [Store.select_index_view arr i, Array.getElem?_eq_getElem bound]
   have oldTag := (Store.viewAt_int_iff whereAt).mp same
-  apply set_ignore_wp whereAt (by simp [writeTag, value, Value.word, tag]) replaced
+  apply set_ignore_wp (tag := tag) whereAt (by simp [writeTag, value, Value.word, tag])
+    (by simpa only [tag, nativeTag_int] using replaced)
   · exact next t view (Store.frames_replace replaced)
   · intro raw found eq
     rw [oldTag] at found
     cases found
     have h : (f.get v)[i] = word := (sameTagValue_int _ _).mp eq
     subst word
-    exact next s (by simpa only [Array.setIfInBounds, dif_pos bound, Array.set_getElem_self, f.set_get] using before)
+    exact next s (by simpa only [Array.setIfInBounds, dite_eq_left bound, Array.set_getElem_self, f.set_get] using before)
       (.refl _ _ _))
 
 /-- Replace an integer array field with a host array. An identical native list keeps the
@@ -563,17 +658,17 @@ public theorem setWords_field_ignore_wp {W A : Type} [Nbt.Repr A] {rely : Store 
   let tag := @Nbt.ToNbt.toNbt (Array Int32) Nbt.Repr.toToNbt words
   have word : @Nbt.FromNbt.fromNbt (Array Int32) Nbt.Repr.toFromNbt tag = .ok words := Nbt.Repr.roundTrip words
   obtain ⟨t, updated, decoded⟩ := Store.replace_field_view f tag before word
-  apply set_ignore_wp whereAt (tag := tag) rfl updated
+  have tagView : decodeView (some tag) = some words := by
+    change (@Nbt.FromNbt.fromNbt (Array Int32) Nbt.Repr.toFromNbt tag).toOption = _
+    rw [word]
+    rfl
+  apply set_ignore_wp whereAt (tag := tag) rfl (by simpa only [nativeTag_words tagView] using updated)
   · exact next t decoded (Store.frames_replace updated)
   · intro old present same
     have h := Store.viewAt_field (ctx := ctx) f before
     rw [Store.viewAt, selectedPath_field] at h
     change decodeView (s.select (.ofGlobal g) [.key f.key]) = some (f.get v) at h
     rw [present] at h
-    have tagView : decodeView (some tag) = some words := by
-      change (@Nbt.FromNbt.fromNbt (Array Int32) Nbt.Repr.toFromNbt tag).toOption = _
-      rw [word]
-      rfl
     have eq := sameTagValue_words h tagView same
     rw [← eq, f.set_get] at next
     exact next s before (.refl _ _ _)

@@ -55,6 +55,8 @@ public structure Settings where
   objective : Option Oria.Command.Objective := none
   registerBudget : Nat := 128
   sliceBudget : Nat := 20000
+  /-- Maximum simultaneously live tasks. Aliases share a task definition's slot. -/
+  taskSlots : Nat := 1
 
 /-- A JSON resource under a validated registry directory. An absent namespace resolves
 against the effective pack settings, including when a specification is reused. -/
@@ -128,6 +130,9 @@ public def build (settings : Settings) (body : Builder Unit) : Spec :=
 
 namespace Spec
 
+public def internalDirectory (spec : Spec) : String :=
+  Datapack.internalDirectory (spec.registrations.filterMap Registration.publicPath ++ spec.collectors)
+
 public def roots (spec : Spec) : Array IR.DeclRef.Some :=
   spec.registrations.map Registration.reference
 
@@ -135,6 +140,8 @@ public def roots (spec : Spec) : Array IR.DeclRef.Some :=
 public def check (spec : Spec) : Except Diagnostic Unit := do
   if spec.settings.registerBudget < 6 then
     throw (.invalidRegisterBudget spec.settings.registerBudget)
+  if spec.settings.taskSlots == 0 then
+    throw (.invalidTask "taskSlots must be positive")
   let mut tableNames : Std.TreeSet ResourcePath := {}
   for t in spec.scores do
     if t.reserved then throw (.reservedScoreTable t.name.render)
@@ -151,6 +158,11 @@ public def check (spec : Spec) : Except Diagnostic Unit := do
     if let some path := r.publicPath then
       if paths.contains path then throw (.duplicatePublicFunctionPath path.render)
       paths := paths.insert path
+    if let .task path _ _ := r then
+      let cancel ← (PublicFunctionPath.parse (path.render ++ "/cancel")).mapError
+        (fun | .invalidResourceId value => .invalidResourceId value)
+      if paths.contains cancel then throw (.duplicatePublicFunctionPath cancel.render)
+      paths := paths.insert cancel
   for path in spec.collectors do
     if paths.contains path then throw (.duplicatePublicFunctionPath path.render)
     paths := paths.insert path

@@ -61,7 +61,7 @@ private def logic : Prog grade Int32 := do
     exact: {long: 9223372036854775807L, tiny: 0.0000000000000001d,
       text: "hello \"world\"", bytes: [B; -1, 2], longs: [L; 1, 3],
       byte: -5b, short: -8s, integer: -2147483648, float: 3.5f, ints: [I; 1, -2]}})).ignore
-  let all ← Data.readAll db (some (((Nbt.Path.key "tasks").matching (nbt% {owner: "Ada"})).field "n"))
+  let all ← Data.readAll db (some (((Nbt.Path.key "tasks").matching (.static (nbt% {owner: "Ada"}))).field "n"))
   Data.write db (.key "selected") all
   let empty ← Data.readAll db (some (.key "missing"))
   Data.write db (.key "empty") empty

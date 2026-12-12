@@ -67,7 +67,7 @@ public theorem object_mem_combine {left right : Dependencies} (id : TypeId) :
   simp [combine]
 
 private def ofType : ObjTy → Dependencies
-  | .unit | .bool | .i32 | .nbt _ | .nbtRef _ => empty
+  | .unit | .bool | .i32 | .nbt _ | .snapshot _ | .nbtRef _ => empty
   | .option element | .ref element => ofType element
   | .data id => { empty with objectTypes := {id} }
 

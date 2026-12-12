@@ -31,6 +31,8 @@ private def dataPath {mode : Mode} : DataPath mode → Std.Format
 
 private def formatData {mode : Mode} : DataCommand mode → Std.Format
   | .setValue p v => "data modify storage " ++ dataPath p ++ " set value " ++ v.formatSnbt
+  | .setFromScore p s =>
+      "data modify storage " ++ dataPath p ++ " set compute default integer " ++ s.intProvider.formatSnbt
   | .setFrom p q =>
       "data modify storage " ++ dataPath p ++ " set from storage " ++ dataPath q
   | .appendValue p v => "data modify storage " ++ dataPath p ++ " append value " ++ v.formatSnbt
@@ -81,8 +83,9 @@ public def Command.format {mode : Mode} : Command mode → Std.Format
   | .data d => formatData d
   | .invoke i => invocation i
   | .native i => i.format
-  | .execute planned wrapper =>
-      planned.format ++ " run function " ++ wrapper.id.render
+  | .execute planned wrapper condition =>
+      planned.format ++ (condition.map (fun f => (" if function " : Std.Format) ++ f.id.render) |>.getD .nil) ++
+        " run function " ++ wrapper.id.render
   | .function f => "function " ++ f.id.render
   | .schedule f => "schedule function " ++ f.id.render ++ " 1t replace"
   | .commandLimit => "gamerule minecraft:max_command_sequence_length"

@@ -26,7 +26,7 @@ private def persistentPath (config : Config) (key : String) : StoragePath :=
   ⟨config.storage, Nbt.Path.key key⟩
 
 private def runtimePath (config : Config) (key : String) : StoragePath :=
-  ⟨config.runtime, Nbt.Path.key key⟩
+  config.workspace.field key
 
 private def childKey (path : StoragePath) (key : String) : StoragePath :=
   { path with path := path.path.child (.key ⟨key⟩) }
@@ -52,16 +52,13 @@ private def objectPath (config : Config) : StoragePath :=
 private def nextPath (config : Config) : StoragePath :=
   runtimePath config "memory_next"
 
-private def addressPosition : Fin Heap.addressSchema.fields.length :=
-  ⟨0, by simp [Heap.addressSchema]⟩
-
 private def addressArgumentPath (config : Config) : StoragePath :=
   childKey (runtimePath config "memory_arg")
-    (Heap.addressSchema.parameterKey addressPosition).text
+    (Heap.addressSchema.parameterKey Heap.addressPosition).text
 
 private def macroSlot
     (config : Config) (suffix : List Nbt.PathSegment) : DataPath (.macro Heap.addressSchema) :=
-  .index (slotsPath config) addressPosition suffix
+  .index (slotsPath config) Heap.addressPosition suffix (numeric := Heap.addressFieldType _)
 
 private def scoreFromData (target : Score) (path : StoragePath) : Command .plain :=
   .store .result (.score target) (.data (.get path))
@@ -74,7 +71,8 @@ private def dataFromScore (path : StoragePath) (source : Score) : Command .plain
 
 private def macroCall
     (config : Config) (ref : FunctionRef (.macro Heap.addressSchema)) : Command .plain :=
-  .functionWithStorage ref (⟨config.runtime, some (.key "memory_arg")⟩)
+  let args := runtimePath config "memory_arg"
+  .functionWithStorage ref ⟨args.storage, some args.path⟩
 
 private def plainDef
     (ref : FunctionRef .plain) (commands : List (Command .plain)) :
@@ -103,20 +101,15 @@ public def address (config : Config) (pointer : Int32 ⊕ Score) : List (Command
         (.scoreboard (.get (pIndex config)))]
 
 public def source (config : Config) : MacroSource Heap.addressSchema :=
-  ⟨config.runtime, some (.key "memory_arg")⟩
-
-private def functionPath (suffix : String) : Except Diagnostic ResourcePath :=
-  (ResourcePath.parse ("__oria/persistent/" ++ suffix)).mapError fun
-    | .invalidResourceId text => .invalidResourceId text
+  let args := runtimePath config "memory_arg"
+  ⟨args.storage, some args.path⟩
 
 public def ref (config : Config) (suffix : String) : Except Diagnostic (FunctionRef .plain) := do
-  let path ← functionPath suffix
-  pure (.ofId (.ofParts config.ns path))
+  return .ofId (← Oria.Runtime.functionId config.ns config.directory config.placement ("persistent/" ++ suffix))
 
 private def macroRef
     (config : Config) (suffix : String) : Except Diagnostic (FunctionRef (.macro Heap.addressSchema)) := do
-  let path ← functionPath suffix
-  pure (.ofId (.ofParts config.ns path))
+  return .ofId (← ref config suffix).id
 
 private structure Refs where
   allocate : FunctionRef .plain

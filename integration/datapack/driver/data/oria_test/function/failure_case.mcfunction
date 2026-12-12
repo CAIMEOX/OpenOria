@@ -1,6 +1,6 @@
 scoreboard players reset #hook_skipped failure.results
 scoreboard players set #hook_after failure.results 0
-$function $(ns):__oria/load
+$function $(ns):zz_oria/load
 execute unless score #hook_after failure.results matches 1 run scoreboard players set #ok oria.test 0
 execute if score #hook_skipped failure.results matches 1 run scoreboard players set #ok oria.test 0
 $execute unless data storage $(ns):persistent {roots:{"$(ns):seed":[3]}} run scoreboard players set #ok oria.test 0

@@ -14,7 +14,7 @@ namespace Oria.Proofs.RuntimeGC
 open Oria Oria.IR Lean Lean.Elab.Command
 
 private def config : Runtime.Config :=
-  ⟨"collector", "collector:persistent", "collector:runtime", "collector.vm"⟩
+  {ns := "collector", storage := "collector:persistent", runtime := "collector:runtime", objective := "collector.vm"}
 
 private def scanner : Representation.Persistent.Scanner :=
   ⟨2, ⟨.data ⟨`Node, []⟩, `Node.mk, 1, #v[.scalar, .pointer (.data ⟨`Node, []⟩)]⟩⟩

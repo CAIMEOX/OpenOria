@@ -19,7 +19,7 @@ private def ObjectSchema.localValid (schema : ObjectSchema) : Bool :=
   !schema.constructors.isEmpty && namesUnique
 
 private def fieldResolved (schemas : List ObjectSchema) : ObjTy → Bool
-  | .unit | .bool | .i32 | .nbt _ | .nbtRef _ => true
+  | .unit | .bool | .i32 | .nbt _ | .snapshot _ | .nbtRef _ => true
   | .option a | .ref a => fieldResolved schemas a
   | .data id => (findSchema? schemas id).isSome
 
@@ -29,7 +29,7 @@ private def firstMissingType? (schemas : List ObjectSchema) (schema : ObjectSche
     constructor.fields.findSome? (firstMissingInType schemas)
 where
   firstMissingInType (schemas : List ObjectSchema) : ObjTy → Option TypeId
-    | .unit | .bool | .i32 | .nbt _ | .nbtRef _ => none
+    | .unit | .bool | .i32 | .nbt _ | .snapshot _ | .nbtRef _ => none
     | .option a | .ref a => firstMissingInType schemas a
     | .data id => if (findSchema? schemas id).isSome then none else some id
 
@@ -128,7 +128,7 @@ private def closeRecord (catalog : ObjectCatalog) {owner : TypeId} {fields : Lis
 
 /-- A logical type is primitive or resolves to exactly one schema in the catalogue. -/
 public def TypeClosed (catalog : ObjectCatalog) : ObjTy → Prop
-  | .unit | .bool | .i32 | .nbt _ | .nbtRef _ => True
+  | .unit | .bool | .i32 | .nbt _ | .snapshot _ | .nbtRef _ => True
   | .option element | .ref element =>
       TypeClosed catalog element
   | .data id => ∃ schema, findSchema? catalog.schemas id = some schema
@@ -278,7 +278,7 @@ public def DefinitionConstructorsClosed {sig : Signature}
 
 private def closeType (catalog : ObjectCatalog) :
     (ty : ObjTy) → Except Diagnostic (PLift (TypeClosed catalog ty))
-  | .unit | .bool | .i32 | .nbt _ | .nbtRef _ => .ok ⟨True.intro⟩
+  | .unit | .bool | .i32 | .nbt _ | .snapshot _ | .nbtRef _ => .ok ⟨True.intro⟩
   | .option element | .ref element => catalog.closeType element
   | .data id =>
       match found : findSchema? catalog.schemas id with

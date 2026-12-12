@@ -14,6 +14,31 @@ example : NumberProvider.version = Datapack.Version.dp121 := rfl
 
 example : Datapack.Version.dataPackVersion NumberProvider.version = (121, 0) := rfl
 
+section
+open scoped Oria.NumberProvider.Calc
+
+example (x y : F32) :
+    (do
+      let a := x + y
+      let b : F32 ← a / x
+      return b * b - a : Calc .float Empty String F32) =
+    (Calc.Shareable.share ((x + y) / x) >>= fun b => pure (b * b - (x + y))) := rfl
+
+example (x : Number .int Nat) (reference : Calc.Slot Bool → Ref .int) :
+    let tmp : Number .int Nat := Number.reference (reference (.temp 0))
+    let out : Number .int Nat := Number.reference (reference (.named true))
+    Calc.run (do
+      let i : Number .int Nat := Number.input 0
+      let y : Number .int Nat ← x + i
+      let z ← Calc.publish true (y * y)
+      Calc.output false (z - y)
+      return z) reference =
+      (out, #[(.temp 0, x + Number.input 0), (.named true, tmp * tmp), (.named false, out - tmp)]) := by
+  simp only [Calc.run_bind, Calc.run_share, Calc.run_publish, Calc.run_output, Calc.run_pure]
+  rfl
+
+end
+
 private def score : Ref .int :=
   .named (.ofString "example:score")
 

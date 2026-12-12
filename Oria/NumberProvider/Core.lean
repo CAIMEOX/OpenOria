@@ -1,7 +1,7 @@
 module
 
 public import Oria.Datapack.ResourceId
-public import Init.Data.Float32
+public import Init.Data.Float.Float32
 public import Init.Data.OfScientific
 public import Oria.Effect.Labels
 

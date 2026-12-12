@@ -1,8 +1,25 @@
 module
 
 import Oria.Effect.Labels
+import Oria.Compiler.Lower.DP121.Cost
 
 namespace Oria.Proofs.TaskBudget
+
+open Oria.Lower.DP121
+
+/-- The cheaper suffix, its credit instruction (if emitted), and all the returned
+fuel fit in the original maximum. The suffix may already include nested credits. -/
+theorem refund_fits {upper chosen actual : Nat} (branch : chosen ≤ upper) (fits : actual ≤ chosen) :
+    actual + (if Cost.refund upper chosen > 0 then 1 else 0) + Cost.refund upper chosen ≤ upper := by
+  unfold Cost.refund
+  split <;> omega
+
+/-- Returning unused credit preserves the parking reserve. Fuel also stays below
+its pre-admission value, so a credit cannot overflow the signed score. -/
+theorem refund_preserves_reserve {available fuel reserve charged actual credit : Nat}
+    (space : fuel + reserve ≤ available) (admitted : charged ≤ fuel) (bound : actual + credit ≤ charged) :
+    fuel - charged + credit + reserve ≤ available - actual ∧ fuel - charged + credit ≤ fuel := by
+  omega
 
 /-- Precharging an upper bound preserves the credit reserved for parking. -/
 theorem charge_preserves_reserve {available fuel reserve charged actual : Nat}
@@ -29,6 +46,30 @@ theorem callback_fits (regions : List (Nat × Nat)) {start boot stop reserve bud
   | nil => simp
   | cons r rs ih =>
     exact Nat.add_le_add (bound r (by simp)) (ih fun x hx => bound x (by simp [hx]))
+
+/-- The scheduler's fixed shares leave enough for the whole callback. -/
+theorem round_fits (slices : List Nat) {budget driver : Nat}
+    (overhead : driver ≤ budget)
+    (bounded : ∀ cost ∈ slices, cost ≤ (budget - driver) / slices.length) :
+    driver + slices.sum ≤ budget := by
+  have total (xs : List Nat) (q : Nat) (le : ∀ cost ∈ xs, cost ≤ q) :
+      xs.sum ≤ q * xs.length := by
+    induction xs with
+    | nil => simp
+    | cons cost rest ih =>
+      simpa [Nat.mul_succ, Nat.add_comm] using
+        Nat.add_le_add (le cost (by simp)) (ih fun c hc => le c (by simp [hc]))
+  have spends := Nat.le_trans (total slices _ bounded) (Nat.div_mul_le_self _ _)
+  omega
+
+/-- At the full-round minimum, every due slot receives at least the largest slice minimum. -/
+theorem full_round_progress {budget driver capacity due minimum : Nat}
+    (fits : driver + capacity * minimum ≤ budget) (positive : 0 < due) (slots : due ≤ capacity) :
+    minimum ≤ (budget - driver) / due := by
+  apply (Nat.le_div_iff_mul_le positive).2
+  have room : capacity * minimum ≤ budget - driver := by omega
+  rw [Nat.mul_comm]
+  exact Nat.le_trans (Nat.mul_le_mul_right minimum slots) room
 
 /-- Recovering from Failure leaves the suspension contract intact. -/
 theorem recovery_preserves_suspension (g : Oria.Grade) : g.handled.canSuspend = g.canSuspend := by

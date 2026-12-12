@@ -1,4 +1,4 @@
-execute store result storage oria:runtime "macro"."p0" int 1 run scoreboard players get #r0 oria.vm
-execute store success score #r0 oria.vm run function oria:__oria/m1/b0/i0/macro with storage oria:runtime "macro"
+data modify storage oria:runtime "macro"."p0" set compute default integer {"type":"minecraft:score","target":{"type":"minecraft:fixed","name":"#r0"},"score":"oria.vm"}
+execute store success score #r0 oria.vm run function oria:zz_oria/m1/b0/i0/macro with storage oria:runtime "macro"
 scoreboard players operation #ret0 oria.vm = #r0 oria.vm
 return 0

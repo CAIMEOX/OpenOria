@@ -57,24 +57,26 @@ private def operationUses {source : Oria.Program.ClosedProgram} {n m : Nat}
     (program : IR.Machine.Program source)
     (operation : Op (signatures program.table source) n m) (out : BitVec m) :
     StateM (Info program) (BitVec n) := do
-  match operation with
-  | .execute scope canFail callee _ =>
-      let info ← get
-      let demand := functionInfo program info callee.index
-      let mask : BitVec (canFail.toNat + 1) := BitVec.ofNat _
-        ((if canFail && scope.captureSuccess then 1 else 0) +
-          (if scope.captureResult then 2 ^ canFail.toNat else 0))
-      let result : BitVec ((signatures program.table source).get callee.index).result :=
-        callee.typeCorrect.symm ▸ mask
-      set (info.insert callee.index { demand with result := demand.result ||| result })
-  | .call callee _ =>
-      let info ← get
-      let demand := functionInfo program info callee.index
-      let result : BitVec ((signatures program.table source).get callee.index).result :=
-        callee.typeCorrect.symm ▸ out
-      let demand := { demand with result := demand.result ||| result }
-      set (info.insert callee.index demand)
-  | _ => pure ()
+  let update : StateM (Info program) Unit :=
+    match operation with
+    | .execute scope canFail callee _ => do
+        let info ← get
+        let demand := functionInfo program info callee.index
+        let mask : BitVec (canFail.toNat + 1) := BitVec.ofNat _
+          ((if canFail && scope.captureSuccess then 1 else 0) +
+            (if scope.captureResult then 2 ^ canFail.toNat else 0))
+        let result : BitVec ((signatures program.table source).get callee.index).result :=
+          callee.typeCorrect.symm ▸ mask
+        set (info.insert callee.index { demand with result := demand.result ||| result })
+    | .call callee _ => do
+        let info ← get
+        let demand := functionInfo program info callee.index
+        let result : BitVec ((signatures program.table source).get callee.index).result :=
+          callee.typeCorrect.symm ▸ out
+        let demand := { demand with result := demand.result ||| result }
+        set (info.insert callee.index demand)
+    | _ => pure ()
+  update
   pure (Analysis.Machine.inputs (parameters program (← get)) operation out)
 
 private def walk {source : Oria.Program.ClosedProgram} {n : Nat}
@@ -110,10 +112,12 @@ private def dependencies {source : Oria.Program.ClosedProgram} {n : Nat}
     Body (signatures program.table source) (program.definitionAt work.1).layout
       ((signatures program.table source).get work.1).result n → StateM (Dependencies program) Unit
   | .step op next => do
-      match op with
-      | .call callee _ | .execute _ _ callee _ => modify fun d => { d with
-          callers := d.callers.insert callee.index.val (work :: d.callers.getD callee.index.val []) }
-      | _ => pure ()
+      let update : StateM (Dependencies program) Unit :=
+        match op with
+        | .call callee _ | .execute _ _ callee _ => modify fun d => { d with
+            callers := d.callers.insert callee.index.val (work :: d.callers.getD callee.index.val []) }
+        | _ => pure ()
+      update
       dependencies program work next
   | .done exit => do
       match exit with

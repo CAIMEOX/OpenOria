@@ -122,7 +122,7 @@ Transfer checks the requested packet, not a completed connection to another serv
 ## Cooperative tasks
 
 `scripts/rps-test --tasks` runs the [Tasks fixture](../../Oria/Proofs/Fixtures/Tasks.lean)
-with default registers and an all-spill configuration. The server command quota is 512.
+with default registers and an all-spill configuration.
 [TaskAcceptance](../rps/TaskAcceptance.java) checks non-tail recursive returns, retained
 locals and arena objects, self-tail backedges, multiword results, exact effect counts,
 ordinary entries between slices, persistent
@@ -130,8 +130,18 @@ publication, Failure recovery, busy submission, and collector exclusion. It also
 atomic background entries, cancellation ownership and workspace cleanup, replacement
 submission, and a quota reduced to 64 that cannot admit a region.
 
-The runner fails if Minecraft reports command-quota exhaustion. Artifact acceptance verifies
-that an ordinary synchronous pack emits no task runtime. See [cooperative tasks](../../docs/tasks.md).
+The pool cases submit jobs on different ticks and exercise both orders of submission
+and wakeup on the same tick. They check arena and stack isolation, shared Ref
+updates, collector exclusion, cancellation and exact callback quotas. Live resource
+reloads switch parked pools to single-task and taskless packs, then remove a
+parked direct task. Separately installed packs use `task_pool.task` and `task_pool.task.s0`.
+The test checks Brigadier completion order, invokes a neighboring entry while a direct
+task is parked, and cancels the neighbor's task independently.
+[Pool GameTests](../rps/TaskPoolAcceptance.java)
+
+The runner fails if Minecraft reports command-quota exhaustion. Artifact acceptance
+checks function-ID isolation across packs and confines task retirement in a
+synchronous pack to its load path. [Cooperative tasks](../../docs/tasks.md)
 
 ## NBT sorting
 
@@ -144,13 +154,18 @@ The suite checks budget parking, a two-object arena bound, workspace cleanup, nu
 failure, cancellation, and successful resubmission. A typed-document fixture also covers
 derived nested fields, native copies, equal writes, empty clearing, bounds failures,
 cross-function aliases, and direct reads from persistent snapshots.
-The [memory fixture](../../Oria/Proofs/Fixtures/Memory.lean) adds seven groups at budgets
+The [memory fixture](../../Oria/Proofs/Fixtures/Memory.lean) checks both budgets,
 128 and 6: scalar store forwarding across disjoint-field writes, aliased parameters and
 dynamic indices, positive/negative index aliasing, list resizing and parent replacement,
-call barriers, failed writes, and branch joins. The native assertions inspect each entry's
-success channel. `typed-nbt-artifact-test` checks that the forwarded read is absent from
-the final commands while its write remains; `flow-artifact-test` checks the dominated
-setter's existence precheck.
+call barriers, failed writes, branch joins, root numeric conversion and duplicate-key
+compounds. The server checks the actual failure of an unchanged native write, including
+when duplicate keys occur inside a list. The [typed document entries](../../Oria/Proofs/TypedNbt.lean)
+exercise schema-preserving snapshots, shifts and self-append, UTF-16 string slicing,
+and dynamic compound filters with zero, one or several matches. The driver checks native
+tags and final field values independently of each entry's success channel.
+`typed-nbt-artifact-test` checks scalar and cleared-length forwarding, direct root numeric
+reads, and the number of macro operands in static and dynamic queries.
+`flow-artifact-test` checks the dominated setter's existence precheck.
 The join cases use indexed assignment syntax inside non-tail branches. They also check
 unselected out-of-bounds writes, failure short-circuiting, exactly-once continuation
 effects, early return, and host-iteration bodies.
@@ -164,6 +179,10 @@ Both packs reuse the same global declarations and typed source functions. A scal
 changes only `Spec.settings.ns` and checks that its data is isolated from the original pack.
 An additional all-spill pack retains a global snapshot in a managed root, changes the native
 source, and checks both values after collection and reload.
+Two installable packs also share the same namespace and root ID but store different
+compound schemas. The suite publishes a counter snapshot, switches the live server to the
+message pack and reloads, then switches back. It checks that incompatible entries stay
+closed, the saved heap is unchanged and the original counter can be read again.
 It checks first-load contents, cross-entry updates, matching-schema reloads, global/arena
 copies, immutable snapshots, equal writes, dynamic and negative indices, whole-document
 replacement, disjoint roots, and external-command invalidation. Schema mismatches and missing

@@ -11,7 +11,7 @@ public def Command.mapFunctions {mode : Mode}
   | .schedule ref => .schedule (f ref)
   | .commandLimit => .commandLimit
   | .functionWithStorage ref source => .functionWithStorage (f ref) source
-  | .execute chain ref => .execute chain (f ref)
+  | .execute chain ref condition => .execute chain (f ref) (condition.map f)
   | .when p c next => .when p c (next.mapFunctions f)
   | .store k target next => .store k target (next.mapFunctions f)
   | .returnRun next => .returnRun (next.mapFunctions f)

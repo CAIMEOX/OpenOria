@@ -41,25 +41,14 @@ private def push (s : Val (Nbt.Ref Buffers)) (dst v : Val Int32) :=
 
 @[mcfunction]
 private def importInput (s : Val (Nbt.Ref Buffers)) (input : Val Nbt.Data) (n : Val Int32) :
-    Prog grade Unit := do
-  let rec again (i : Val Int32) : Prog grade Unit := do
-    if i >= n then return Val.unit
-    else
-      Task.checkpoint
-      let x ← Nbt.numberAt input ⟨.index i, []⟩
-      push s 0 x
-      again (i + 1)
-  again 0
+    Prog grade Unit :=
+  (Task.forRange 0 n fun i => do
+    let x ← Nbt.numberAt input ⟨.index i, []⟩
+    push s 0 x).weaken
 
 @[mcfunction]
-private def drain (s : Val (Nbt.Ref Buffers)) (src dst lo hi : Val Int32) : Prog grade Unit := do
-  let rec again (i : Val Int32) : Prog grade Unit := do
-    if i >= hi then return Val.unit
-    else
-      Task.checkpoint
-      Nbt.appendFrom s (buffer dst) s (item src i)
-      again (i + 1)
-  again lo
+private def drain (s : Val (Nbt.Ref Buffers)) (src dst lo hi : Val Int32) : Prog grade Unit :=
+  (Task.forRange lo hi fun i => Nbt.appendFrom s (buffer dst) s (item src i)).weaken
 
 @[mcfunction]
 private def mergeRange (s : Val (Nbt.Ref Buffers)) (src dst lo mid hi : Val Int32) : Prog grade Unit := do

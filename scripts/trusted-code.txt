@@ -50,7 +50,6 @@ Oria/Meta/Elab/Constructor.lean:meta import all Oria.Meta.Elab.Program.Internal
 Oria/Meta/Elab/Operators.lean:meta import all Oria.Meta.Elab.Program.Internal
 Oria/Meta/Elab/ProgMatch.lean:meta import all Oria.Meta.Elab.Program.Internal
 Oria/Meta/Elab/ProgMatch.lean:meta import all Oria.Language.Builder
-Oria/Meta/Elab/ProgMatch.lean:private meta partial def sourceOfTemplate
 Oria/Meta/McFunction.lean:meta import all Oria.Language.Builder
 Oria/Meta/McFunction.lean:meta import all Oria.Meta.McFunction.Eval
 Oria/Meta/McFunction/Eval.lean:meta import all Oria.Language.Builder
@@ -59,7 +58,6 @@ Oria/Meta/ObjectDerive.lean:meta import all Oria.Language.Object.Type
 Oria/Meta/ObjectDerive.lean:meta import all Oria.Language.Builder
 Oria/Meta/ObjectDerive.lean:private partial def templateOf
 Oria/Meta/ObjectDerive.lean:private partial def templateCodeTerm
-Oria/Meta/ObjectDerive.lean:private partial def sourceTemplateExpr
 Oria/Meta/ObjectDerive.lean:private partial def withObjectParams
 Oria/Meta/Persistent.lean:meta import all Oria.Language.Persistent
 Oria/Meta/Persistent.lean:meta import all Oria.Language.Builder

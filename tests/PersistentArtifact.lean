@@ -19,7 +19,7 @@ public def main (args : List String) : IO Unit := do
           unless (← IO.FS.readFile (output / file.path)) == file.contents do
             throw (.userError s!"persistent artifact differs: {file.path}")
         for name in goldenFiles do
-          let actual ← IO.FS.readFile (output / "data/memory/function/__oria/persistent" / name)
+          let actual ← IO.FS.readFile (output / "data/memory/function/zz_oria/persistent" / name)
           let expected ← IO.FS.readFile ("tests/golden/persistent" / (name : System.FilePath))
           unless actual == expected do
             throw (.userError s!"persistent runtime golden differs: {name}")

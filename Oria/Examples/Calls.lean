@@ -11,7 +11,8 @@ set_option linter.missingDocs true
 # Function calls
 
 These programs retain object values across named calls. Ordinary Lean helpers assemble the
-programs during construction; every `.call` retains a first-order function boundary.
+programs during construction. Each `.call` creates a first-order call in the source
+program. Small synchronous leaves can inline before register allocation.
 -/
 
 namespace Oria.Examples.Calls

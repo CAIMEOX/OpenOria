@@ -318,7 +318,6 @@ namespace Renaming
   | nil => rfl
   | cons b bs induction =>
       simp only [liftMany, induction, lift_comp]
-      rfl
 
 end Renaming
 

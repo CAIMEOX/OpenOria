@@ -1,6 +1,7 @@
 module
 
 public import Oria.Compiler.Lower.DP121.Persistent.Runtime
+public import Oria.Compiler.Lower.DP121.Resources
 public import Oria.IR.Representation.Persistent
 public import Oria.IR.Common.Json
 import Lean.Data.Json.Printer
@@ -12,6 +13,7 @@ open Oria Oria.Target.DP121
 /-- A closed initializer which publishes its complete root word vector before returning. -/
 public structure Root where
   entry : FunctionRef .plain
+  usage : Resources.Usage
 
 /-- Stable root/schema identity excludes transient plan IDs and initializer code. -/
 public def manifest (table : Representation.Table) (roots : Array (ResourceId × ObjTy)) :
@@ -48,7 +50,7 @@ public def generate (config : Oria.Runtime.Config) (schema : String) (roots : Ar
   let version := Runtime.score config "#persistent_abi"
   let different := Runtime.score config "#schema_changed"
   let path (key : String) : StoragePath := ⟨config.storage, .key key⟩
-  let scratch : StoragePath := ⟨config.runtime, .key "schema_check"⟩
+  let scratch := config.workspace.field "schema_check"
   let failed (condition : ScoreCondition) : List (Command .plain) := [
     Command.when .negative condition (.scoreboard (.set panic 1)),
     .when .negative condition .returnFail ]
@@ -58,11 +60,10 @@ public def generate (config : Oria.Runtime.Config) (schema : String) (roots : Ar
     .store .success (.score present) (.data (.get (path "abi"))),
     .when .negative (.matches present (.exact 1)) (.returnRun (.function fresh)),
     .returnRun (.function check) ]
-  let heap : Heap.Config := ⟨config.runtime, config.objective⟩
+  let heap : Heap.Config := ⟨config.workspace, config.objective⟩
   let initialized := Runtime.score config "#initialized"
   let initializers := roots.toList.flatMap fun root =>
-    Heap.begin heap ++ [.store .success (.score initialized) (.function root.entry)] ++
-    Heap.finish heap ++ [
+    root.usage.withWorkspace heap [.store .success (.score initialized) (.function root.entry)] ++ [
       .when .positive (.matches panic (.exact 1)) .returnFail,
       .when .negative (.matches initialized (.exact 1)) .returnFail ]
   let freshCommands : List (Command .plain) := [

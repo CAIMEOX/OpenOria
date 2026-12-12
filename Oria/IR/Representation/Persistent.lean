@@ -61,8 +61,14 @@ namespace PlanTable
 
 /-- Static NBT tag knowledge shares one physical leaf layout and one memoization key. -/
 @[expose] public def canonical : ObjTy → ObjTy
-  | .nbt _ => .nbt none
+  | .nbt _ | .snapshot _ => .nbt none
   | type => type
+
+/-- Schema-bearing snapshots use the exact pointer layout and promotion node of
+their raw native view. Storage identity is retained separately in the logical type. -/
+public theorem snapshot_leaf (table : Representation.Table) (s : Nbt.Schema) :
+    table.kinds (.snapshot s) = table.kinds (.nbt (some s.tag)) ∧
+      canonical (.snapshot s) = canonical (.nbt (some s.tag)) := ⟨rfl, rfl⟩
 
 /-- Resolve a complete logical type to its bounded promotion-graph index. -/
 public def lookup? (plans : PlanTable) (type : ObjTy) : Option (Fin plans.nodeCount) :=
@@ -81,7 +87,7 @@ private def nodeIndex (types : Array ObjTy) (type : ObjTy) : Except Diagnostic (
 
 private def children (table : Table) : ObjTy → Except Diagnostic (Array ObjTy)
   | .nbtRef _ => throw .mutableNbtPersistence
-  | .unit | .bool | .i32 | .nbt _ => pure #[]
+  | .unit | .bool | .i32 | .nbt _ | .snapshot _ => pure #[]
   | .option element | .ref element => pure #[element]
   | .data id => do
       let some schema := table.schema? id
@@ -149,7 +155,7 @@ private def buildNode
   match type with
   | .nbtRef _ => throw .mutableNbtPersistence
   | .unit | .bool | .i32 => pure (.immediate type)
-  | .nbt _ =>
+  | .nbt _ | .snapshot _ =>
       pure (.boxed type #[⟨0, ⟨type, `Oria.Nbt.Data, 0, #v[]⟩, #v[]⟩])
   | .ref element => do
       let child ← nodeIndex types element

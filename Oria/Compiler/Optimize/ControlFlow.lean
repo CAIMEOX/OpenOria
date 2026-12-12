@@ -57,12 +57,6 @@ private def thread (d : Def f s) : Def f s :=
               if xs == ys then return .done (.ret xs)
         return .done (foldExit exit)) }
 
-private def successors (body : Body f l r n) : List (Fin l.length) :=
-  let ⟨_, exit⟩ := body.exit
-  (exit.traverse Atom.var (fun e => do
-    modify (e.target.index :: ·)
-    pure e) : StateM (List (Fin l.length)) _).run [] |>.2
-
 private def reachable (d : Def f s) : Std.HashSet Nat := Id.run do
   let mut seen : Std.HashSet Nat := {}
   let mut pending := [d.entry.index]
@@ -70,7 +64,7 @@ private def reachable (d : Def f s) : Std.HashSet Nat := Id.run do
     pending := rest
     unless seen.contains i.val do
       seen := seen.insert i.val
-      pending := successors (d.blocks.get i) ++ pending
+      pending := (d.blocks.get i).successors ++ pending
   return seen
 
 /-- Compact the reachable telescope; every reconstructed edge carries its target arity. -/
@@ -94,10 +88,6 @@ private def compact (source : Lean.Name) (d : Def f s) : Except Diagnostic (Def 
     pure (arity ▸ body)
   return ⟨layout, entry, blocks⟩
 
-private def incoming (d : Def f s) : Array Nat :=
-  (List.finRange d.layout.length).foldl (init := Array.replicate d.layout.length 0) fun counts i =>
-    (successors (d.blocks.get i)).foldl (fun counts j => counts.modify j.val (· + 1)) counts
-
 /-- Only an unconditional, uniquely owned successor is spliced into the current prefix. -/
 private def merge (d : Def f s) (uses : Array Nat) :
     Nat → {n : Nat} → Body f d.layout s.result n → Body f d.layout s.result n
@@ -112,7 +102,7 @@ private def merge (d : Def f s) (uses : Array Nat) :
 /-- Shrink CFGs before demand and register allocation, retaining function signatures and loops. -/
 public def controlFlow (source : Lean.Name) (d : Def f s) : Except Diagnostic (Def f s) := do
   let live ← compact source (thread d)
-  let uses := incoming live
+  let uses := live.incoming
   let merged := { live with blocks := Data.IndexedVector.ofFn (fun i =>
       merge live uses live.layout.length (live.blocks.get i)) }
   let result ← compact source merged

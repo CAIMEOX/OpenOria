@@ -94,7 +94,7 @@ public inductive Condition where
   /-- Two scores satisfy the relation. Missing scores do not satisfy the comparison. -/
   | compare : ScoreSlot → Relation → ScoreSlot → Condition
   /-- The NBT path matches at least one node. A list itself is one node, even when empty. -/
-  | data : DataTarget → Nbt.Path Scalar (Nbt.Value .compound) → Condition
+  | data : DataTarget → Nbt.Query → Condition
   /-- Match a block ID/tag, properties, and optional block-entity NBT. -/
   | block : BlockPos → BlockPredicate → Condition
   /-- Compare an inclusive source region with the region beginning at the destination. -/
@@ -193,7 +193,7 @@ public inductive StoreTarget where
   | score : ScoreSlot → StoreTarget
   /-- Store a scaled native result as a numeric NBT tag. Entity mutation follows data rules.
   The game performs numeric conversion; paths and scale may contain dynamic integer holes. -/
-  | nbt : DataTarget → Nbt.Path Scalar (Nbt.Value .compound) → NumericTag → Decimal → StoreTarget
+  | nbt : DataTarget → Nbt.Query → NumericTag → Decimal → StoreTarget
   /-- Write a bossbar's current or maximum value. -/
   | bossbar : ResourceId → BossbarField → StoreTarget
 

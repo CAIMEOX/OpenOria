@@ -16,7 +16,7 @@ public final class TaskAcceptance {
         net.minecraft.gametest.Main.main(args);
     }
 
-    private static int get(GameTestHelper t, String holder, String objective) {
+    static int get(GameTestHelper t, String holder, String objective) {
         var board = t.getLevel().getScoreboard();
         var value = board.getPlayerScoreInfo(ScoreHolder.forNameOnly(holder), board.getObjective(objective));
         return value == null ? 0 : value.value();
@@ -33,6 +33,7 @@ public final class TaskAcceptance {
         var phase = new int[]{0};
         var launched = new boolean[]{false};
         t.onEachTick(() -> {
+            if (variant[0] == variants.length) return;
             String ns = variants[variant[0]];
             String vm = ns + ".oria";
             t.assertTrue(get(t, "#phase", vm) == 0,
@@ -91,7 +92,7 @@ public final class TaskAcceptance {
                 invoke(t, ns, "start/cancel");
                 t.assertTrue(get(t, "#task.status", vm) == 5 && get(t, "#task.phase", vm) == 0,
                     "cancellation did not release the task slot");
-                var data = t.getLevel().getServer().getCommandStorage().get(Identifier.parse(ns + ".task:runtime"));
+                var data = t.getLevel().getServer().getCommandStorage().get(Identifier.parse(ns + ":runtime")).getCompoundOrEmpty("tasks");
                 t.assertTrue(!data.contains("arena") && !data.contains("stack"), "cancelled task retained its workspace");
                 PlayerAcceptance.server(t, "scoreboard players set #plain task.points 0");
                 invoke(t, ns, "plain");
@@ -128,9 +129,9 @@ public final class TaskAcceptance {
                 phase[0] = 9;
             } else {
                 t.assertTrue(status == 4, "insufficient server quota was repeatedly rescheduled");
-                var data = t.getLevel().getServer().getCommandStorage().get(Identifier.parse(ns + ".task:runtime"));
+                var data = t.getLevel().getServer().getCommandStorage().get(Identifier.parse(ns + ":runtime")).getCompoundOrEmpty("tasks");
                 t.assertTrue(!data.contains("arena") && !data.contains("stack"), "task workspace survived completion");
-                if (++variant[0] == variants.length) t.succeed();
+                if (++variant[0] == variants.length) TaskPoolAcceptance.run(t);
                 else {
                     phase[0] = 0;
                     launched[0] = false;

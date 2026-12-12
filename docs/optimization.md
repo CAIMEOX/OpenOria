@@ -5,9 +5,9 @@ needed for its decision.
 
 | Stage | Transformation | Required information |
 | --- | --- | --- |
-| Cont | Scalar folding, copy substitution, constructor refinement, native load forwarding and presence checks | Typed operators, atomic operands, structured selections, lexical success and alias facts |
+| Cont | Scalar folding, copy substitution, constructor refinement, native load forwarding, presence checks and leaf inlining | Typed operators, atomic operands, structured selections, lexical success and alias facts, closed definitions |
 | Machine | Record decomposition, CFG constant propagation, predicates, bit returns and dead code | Frozen schemas, executable edges, scalar facts, bit guarantees and whole-program demand |
-| DP121 | Entry storage, immediate arithmetic, native parameter preparation, tail-path layout and code sharing | Allocation plans, transitive resources, physical locations and macro schemas |
+| DP121 | Entry storage, immediate arithmetic, snapshot placement, native parameter preparation, tail-path layout and code sharing | Allocation plans, liveness, transitive resources, physical locations and macro schemas |
 
 ## Constant folding
 
@@ -48,8 +48,25 @@ their discriminator tests. This uses schema identity already frozen in the repre
 table, rather than reconstructing a record shape from emitted commands.
 
 The approach follows Lean's
-[constructor-discriminant simplification](https://github.com/leanprover/lean4/blob/v4.31.0-rc2/src/Lean/Compiler/LCNF/Simp/DiscrM.lean):
+[constructor-discriminant simplification](https://github.com/leanprover/lean4/blob/v4.36.0-rc2/src/Lean/Compiler/LCNF/Simp/DiscrM.lean):
 known constructors and their payloads are lexical simplifier facts.
+
+## Synchronous leaf inlining
+
+[Inline](../Oria/Compiler/Optimize/Inline.lean) runs on the closed Cont definitions
+before Machine lowering. It considers direct calls to synchronous leaves with no
+context requirements. Each body has a weighted size limit of 24 for scalar computations
+and 12 for bodies that may read managed scores or inspect NBT. Calls, Execute,
+checkpoints, writes and general commands exclude a body. Each caller has a total
+budget of 64, charging one plus the candidate's weight per site. Candidates come
+from the original program, so expansion stops after one level.
+
+The pass substitutes already evaluated arguments and sends returns to a shared join.
+A handled failure has its own join, while a propagating failure keeps its original
+exit. Callee-local joins carry the captured caller values through both exits.
+The scalar simplifier then sees any constant arguments and known constructors.
+The closed definitions retain their identities for registration and diagnostics.
+Final reachability removes private bodies that lost their last call.
 
 ## CFG constants and predicates
 
@@ -204,8 +221,8 @@ successors containing only returns. Equal return components are preserved; unobs
 components use the canonical padding described above. Arbitrary I32 words and branches
 containing effects do not satisfy this rule.
 
-Lean's [LCNF constant folder](https://github.com/leanprover/lean4/blob/v4.31.0-rc2/src/Lean/Compiler/LCNF/Simp/ConstantFold.lean)
-and [dead-binding pass](https://github.com/leanprover/lean4/blob/v4.31.0-rc2/src/Lean/Compiler/LCNF/ElimDead.lean)
+Lean's [LCNF constant folder](https://github.com/leanprover/lean4/blob/v4.36.0-rc2/src/Lean/Compiler/LCNF/Simp/ConstantFold.lean)
+and [dead-binding pass](https://github.com/leanprover/lean4/blob/v4.36.0-rc2/src/Lean/Compiler/LCNF/ElimDead.lean)
 provide the implementation reference. Their interfaces consume Lean declarations and LCNF;
 Oria's passes operate on its own scoped Cont and Machine telescopes and reuse their
 substitution and demand interfaces.
@@ -221,7 +238,7 @@ The summary of a function includes its ordinary and Execute callees. Lean's Tarj
 implementation computes the union for every recursive component in dependency-first order.
 Each exported entry prepares and releases its own transitive resources. A scalar entry
 can therefore coexist with arena-using or spilling entries without acquiring their storage
-protocols. Native-NBT operations conservatively retain the arena protocol. Persistent-pack
+protocols. Native-NBT reads track draft storage separately from arena allocation. Persistent-pack
 readiness and panic checks remain part of the entry contract.
 
 Execute freezes captured values before traversing selected contexts. Its outer frame exists
@@ -276,16 +293,38 @@ Success comes from the native mutation. Set or copy of an equal value, and clear
 empty array, fail because the target did not change. Missing compound keys can be created;
 invalid list indices fail. A caller can explicitly handle Failure with `ignore`.
 
-Each retained native primitive keeps its original execution position. Address preparation
-is shared within that primitive. Cont forwards known scalar loads and records established
-selection existence before physical register allocation.
+Each retained native primitive keeps its original execution position. Cont forwards
+known scalar loads and records established selection existence before physical
+register allocation. The physical pass can also share a decoded address across
+successive primitives.
+
+## Short-lived snapshots
+
+[Snapshot placement](../Oria/Compiler/Lower/DP121/Snapshots.lean) uses Machine edges
+and instruction liveness. A typed single-element read copies the selection into a
+fresh draft field. For a field or index path the native copy also establishes that
+the selection exists, including when its numeric value is zero. Reading an arena
+document addresses the selected field directly and avoids copying the entire document
+into input scratch.
+
+The draft can supply a native query, inspection, write or command argument directly
+when the success block has one predecessor, the first instruction consumes the only
+demanded copy, and the failure edge and subsequent instructions do not need the
+payload. The emitter then omits the arena append, pointer transfer and projection.
+The consumer sees the copied value even if it writes to the original document.
+Calls, multiple uses across instructions, joins with other predecessors and suspension
+retain the usual immutable snapshot lifetime. An entry using only draft storage
+releases the draft on exit without initializing an arena.
 
 ## Reusing macro arguments
 
 [Macro argument reuse](../Oria/Compiler/Optimize/MacroArguments.lean) runs after target
 tail-path linearization. A local fact states that one macro field contains the current
 I32 value of a score, a call-frame word, or an immediate. Repeating that preparation can
-be omitted while the fact remains valid. The final command of a function is retained.
+be omitted while the fact remains valid. A nonterminal preparation from a score writes
+the IntTag with `set compute default integer` and a fixed score provider. An equal write
+leaves the argument ready for the next command. The final command retains its original
+success and result.
 
 Score writes invalidate facts that depend on that score; swap invalidates both operands.
 Stack mutation invalidates frame-word facts. Macro-field writes invalidate the affected
@@ -303,6 +342,13 @@ The ordinary and task workspaces have distinct macro compounds. Each has its own
 analysis; admission and parking calls are opaque to temporary-state summaries.
 Native NBT argument copies keep their own snapshot semantics; this pass reuses scalar fields.
 
+The cache records each NBT address scratch score, its pointer source and its decoding
+operation. Arena addresses use `-1 - pointer` and persistent addresses use
+`-1 + pointer`. Writing either score invalidates that expression, including a swap
+or a captured command result. Repeating an intact decode keeps the corresponding
+macro-field fact alive. Overwriting only the field requires a new store of the
+existing address. The last command retains its native receipt.
+
 ## Backend sharing
 
 [Sharing](../Oria/Compiler/Optimize/Sharing.lean) performs identical-code folding at the
@@ -318,8 +364,9 @@ hash collisions do not establish equivalence. Equal text alone is insufficient w
 field types or codecs differ. Structured command positions, native quota annotations
 and temporary-state effects must also agree.
 
-Only compiler-private definitions participate. Public entry resources and the
-`__oria/load` and `__oria/tick` tag dispatchers retain their identities.
+Only compiler-private definitions participate. Public entry resources and the load
+and tick dispatchers in the [selected private directory](datapack-builder.md#resources-and-files)
+retain their identities.
 The first equivalent private definition becomes the representative. A typed
 [reference traversal](../Oria/IR/DP121/Transform.lean) redirects direct calls, with-storage
 calls, Execute bodies, and calls nested inside store/condition/return commands.
@@ -348,7 +395,16 @@ Use counts include scheduled, Execute, and macro-body references. Public entries
 dispatchers retain their identities. Task admission and parking identities are fixed while
 their successors can still be spliced into them. A changing round removes a definition;
 the final sharing round folds equivalent resulting bodies. Task metering then prices
-this graph and prepends the checks. See [cooperative tasks](tasks.md#fuel-and-cost-bounds).
+this graph and installs admission checks and branch credits. See
+[cooperative tasks](tasks.md#fuel-and-cost-bounds).
+
+Single-slot and pooled tasks both use the Machine call closure to select their
+workspace code. After metering, [reachability](../Oria/Compiler/Optimize/Reachability.lean)
+starts at public functions and the load and tick dispatchers. Lean's SCC traversal
+follows final structured calls, including schedules, Execute conditions, macro
+bodies and references shared across namespaces. Only reachable definitions
+contribute to constant-pool seeding and the emitted file counts. Raw lowering
+without registrations retains directly callable Machine members.
 
 This organization follows the definition-merging and caller-reconsideration approach of
 [LLVM's MergeFunctions](https://llvm.org/docs/MergeFunctions.html). Oria's comparison is at
@@ -358,6 +414,12 @@ contracts are available. No command parsing or text replacement is used to redir
 ## Validation
 
 - [ContOptimize](../Oria/Proofs/ContOptimize.lean) proves scalar folding equations.
+- [Inline](../Oria/Proofs/Inline.lean) checks leaf removal, constant and handled failure
+  paths, shared continuations and retained recursive and suspending functions.
+- [SnapshotOptimization](../Oria/Proofs/Fixtures/SnapshotOptimization.lean) and
+  [StdNbtArray](../Oria/Proofs/StdNbtArray.lean) exercise native filters and batched
+  appends with registers and with all words spilled. `scripts/rps-test --merge-sort`
+  checks the results, failure paths, suspension and cleanup on the pinned server.
 - [Path](../Oria/IR/Common/Nbt/Path.lean) proves path and write capture/restoration;
   [Memory analysis](../Oria/Compiler/Analysis/Memory.lean) proves signed-index separation.
 - [Memory acceptance](../Oria/Proofs/Fixtures/Memory.lean) compiles source programs covering

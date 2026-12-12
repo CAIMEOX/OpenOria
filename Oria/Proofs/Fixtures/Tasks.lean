@@ -39,7 +39,12 @@ private def sum : Val Int32 → Val Int32 → Prog .suspension Int32 :=
       again (n - 1) (acc + n)
 
 @[mcfunction]
-private def peek (b : Val Box) : Prog .pure Int32 := return b.value
+private def unbox (b : Val Box) : Prog .pure Int32 := return b.value
+
+-- Retain a boxed argument across the call boundary so the pool exercises
+-- per-slot allocation and cursor restoration even after leaf inlining.
+@[mcfunction]
+private def peek (b : Val Box) : Prog .pure Int32 := unbox.call b
 
 @[root]
 private def result : Root Int32 := Root.init (persist 0)
@@ -186,5 +191,173 @@ public def synchronous : Spec := build {ns := "task_sync"} do
   onLoad setup.ref
   entry "plain" plain.ref
   entry "dormant" dormant.ref
+
+private def pulseGrade : Grade :=
+  ⟨Req.dimension, grade.eff⟩
+
+private def pulse (first : Bool) :
+    Prog ⟨Req.dimension, Eff.world ||| Eff.scoreboardRead ||| Eff.scoreboardWrite ||| Eff.random ||| Eff.failure⟩ Unit := do
+  let tick ← Time.gameTime
+  Scoreboard.set (.named (if first then "#tick.a" else "#tick.b")) points tick
+  (Scoreboard.add (.one (.named (if first then "#steps.a" else "#steps.b"))) points 1).discard
+
+@[mcfunction]
+private def pulses : Val Int32 → Prog pulseGrade Unit :=
+  Prog.fix fun again n => do
+    if n <= 0 then return Val.unit
+    else
+      pulse true
+      Task.yield
+      again (n - 1)
+
+@[mcfunction]
+private def arenaA := show Prog _ Unit from do
+  let seed ← Scoreboard.get (.named "#input.a") points
+  let first ← Box.mk seed
+  pulses.call 8
+  let later ← Box.mk (seed + 1)
+  let a ← peek.call first
+  let b ← peek.call later
+  Scoreboard.set (.named "#first.a") points a
+  (Scoreboard.set (.named "#later.a") points b).discard
+
+@[mcfunction]
+private def arenaB := show Prog _ Unit from do
+  let seed ← Scoreboard.get (.named "#input.b") points
+  let first ← Box.mk seed
+  pulse false
+  Task.yield
+  pulse false
+  let later ← Box.mk (seed + 1)
+  let a ← peek.call first
+  let b ← peek.call later
+  Scoreboard.set (.named "#first.b") points a
+  (Scoreboard.set (.named "#later.b") points b).discard
+
+@[root]
+private def shared : Root (Ref Int32) := Root.init do
+  Ref.new (← persist (0 : Val Int32))
+
+private def split := show Prog _ Unit from do
+  let cell ← shared
+  let old ← Ref.get cell
+  Task.yield
+  Ref.set cell (← persist (old + 1))
+
+@[mcfunction]
+private def splitA := split
+
+@[mcfunction]
+private def splitB := split
+
+@[mcfunction]
+private def increment := show Prog _ Unit from do
+  let cell ← shared
+  let old ← Ref.get cell
+  Ref.set cell (← persist (old + 1))
+
+private def commit := show Prog _ Unit from do
+  Task.yield
+  increment.call
+
+@[mcfunction]
+private def commitA := commit
+
+@[mcfunction]
+private def commitB := commit
+
+@[mcfunction]
+private def resetShared := show Prog _ Unit from do
+  let cell ← shared
+  Ref.set cell (← persist (0 : Val Int32))
+
+@[mcfunction]
+private def observeShared := show Prog _ Unit from do
+  let cell ← shared
+  let value ← Ref.get cell
+  (Scoreboard.set (.named "#shared") points value).discard
+
+@[mcfunction]
+private def remember := show Prog _ Unit from do
+  let cell ← shared
+  Task.yield
+  Task.yield
+  let value ← Ref.get cell
+  (Scoreboard.set (.named "#oldRef") points value).discard
+
+@[mcfunction]
+private def replaceShared := show Prog _ Unit from do
+  let cell ← Ref.new (← persist (91 : Val Int32))
+  shared := cell
+
+private def hold := show Prog _ Unit from do
+  let seed ← Scoreboard.get (.named "#input.a") points
+  let box ← Box.mk seed
+  let rec loop (n : Val Int32) : Prog grade.handled Unit := do
+    if n > 0 then
+      (Scoreboard.add (.one (.named "#holding")) points 1).ignore
+      Task.yield
+      loop (← peek.call box)
+    else return Val.unit
+  loop seed
+
+@[mcfunction]
+private def holdA := hold
+
+@[mcfunction]
+private def holdB := hold
+
+private def overlapping (resultId sharedId : ResourceId) : Builder Unit := do
+  entries resultId
+  root sharedId shared
+  task "a" arenaA.ref
+  task "a-alias" arenaA.ref
+  task "b" arenaB.ref
+  task "split-a" splitA.ref
+  task "split-b" splitB.ref
+  task "commit-a" commitA.ref
+  task "commit-b" commitB.ref
+  task "remember" remember.ref
+  task "replace" replaceShared.ref
+  task "hold-a" holdA.ref
+  task "hold-b" holdB.ref
+  entry "reset-shared" resetShared.ref
+  entry "observe-shared" observeShared.ref
+
+@[datapack]
+public def pooled : Spec := build {ns := "task_pool", taskSlots := 2, sliceBudget := 8000} do
+  overlapping "task_pool:result" "task_pool:shared"
+
+@[datapack]
+public def pooledSpilled : Spec :=
+  build {ns := "pool_stack", taskSlots := 2, registerBudget := 6, sliceBudget := 8000} do
+    overlapping "pool_stack:result" "pool_stack:shared"
+
+private def retainTask (spec : Spec) (keep : Option PublicFunctionPath) : Spec :=
+  { spec with registrations := spec.registrations.filter fun
+      | .task path .. => some path == keep
+      | _ => true }
+
+@[datapack]
+public def oneAfterPool : Spec := retainTask pooled (some "hold-a")
+
+@[datapack]
+public def noneAfterPool : Spec := retainTask pooledSpilled none
+
+@[datapack]
+public def noneAfterDirect : Spec := retainTask pooled none
+
+@[datapack]
+public def slotNeighbor : Spec := build {ns := "task_pool.task.s0", objective := some "neighbor.oria"} do
+  root "task_pool.task.s0:shared" shared
+  entry "replace" replaceShared.ref
+  entry "observe" observeShared.ref
+
+-- A neighboring namespace can own a synchronous arena and schedule its own task.
+-- Both public paths also exercise the choice of a later private directory.
+@[datapack]
+public def taskNeighbor : Spec := build {ns := "task_pool.task"} do
+  entry "zz_oria/load" clobber.ref
+  task "zzzz/work" callPause.ref
 
 end Oria.Proofs.Fixtures.Tasks

@@ -2,7 +2,8 @@ module
 
 public import Oria.Verification
 public import Oria.Language.NbtGlobal
-import Init.Data.List.Sort.Basic
+import Std.Data.TreeMap.Lemmas
+import Lean.Data.Lsp.Utf16
 
 set_option doc.verso true
 set_option linter.missingDocs true
@@ -54,15 +55,154 @@ public structure Store (W : Type := Unit) where
 @[expose] public def Store.view {W A : Type} [Nbt.Repr A] (s : Store W) (g : Nbt.Global A) : Option A :=
   s.docs (.ofGlobal g) >>= fun v => (Nbt.FromNbt.fromNbt v).toOption
 
+mutual
+  private def canonical : {t : Nbt.Tag} → Nbt.Value t → Nbt.Value t
+    | _, .compound fs => .compound ((canonicalFields fs).foldr
+        (fun k ⟨_, v⟩ rest => .cons ⟨k⟩ v rest) .nil)
+    | _, .list vs => .list (canonicalValues vs)
+    | _, v => v
+
+  -- The tail contains later writes. Ordered traversal emits each surviving key once.
+  private def canonicalFields : Nbt.Fields → Std.TreeMap String Nbt.Any
+    | .nil => ∅
+    | .cons k v fs => (canonicalFields fs).insertIfNew k.text ⟨_, canonical v⟩
+
+  private def canonicalValues : Nbt.Values → Nbt.Values
+    | .nil => .nil
+    | .cons v vs => .cons (canonical v) (canonicalValues vs)
+end
+
+/-- Native contents of a host NBT tree. Compound keys take their final occurrence at
+each depth and are emitted in key order. Lists preserve order and all tags retain their width. -/
+@[expose] public def nativeTag (v : Nbt.Any) : Nbt.Any := private_decl% ⟨v.1, canonical v.2⟩
+
+/-- A later occurrence of a compound key shadows the preceding binding before
+canonicalization, regardless of the tags or values of the two bindings. -/
+public theorem nativeTag_shadow {t u : Nbt.Tag} (k : Nbt.Key) (v : Nbt.Value t) (w : Nbt.Value u) (fs : Nbt.Fields) :
+    nativeTag ⟨.compound, .compound (.cons k v (.cons k w fs))⟩ =
+      nativeTag ⟨.compound, .compound (.cons k w fs)⟩ := private_decl% (by
+  apply congrArg (fun f : Nbt.Value .compound => (⟨.compound, f⟩ : Nbt.Any))
+    (a₁ := canonical (.compound (.cons k v (.cons k w fs))))
+    (a₂ := canonical (.compound (.cons k w fs)))
+  rw [canonical, canonical]
+  apply congrArg Nbt.Value.compound
+  apply Std.TreeMap.Equiv.foldr_eq
+  apply Std.TreeMap.Equiv.of_forall_constGet?_eq
+  intro j
+  simp [canonicalFields, Std.TreeMap.getElem?_insertIfNew])
+
+/-- A one-field compound contains the normalized value at that key. -/
+@[simp] public theorem nativeTag_field (k : Nbt.Key) (v : Nbt.Any) :
+    nativeTag ⟨.compound, .compound (.cons k v.2 .nil)⟩ =
+      ⟨.compound, .compound (.cons k (nativeTag v).2 .nil)⟩ := private_decl% (by cases k; cases v; rfl)
+
+/-- Normalization descends into each element of a native list. -/
+@[simp] public theorem nativeTag_element (v : Nbt.Any) :
+    nativeTag ⟨.list, .list (.cons v.2 .nil)⟩ =
+      ⟨.list, .list (.cons (nativeTag v).2 .nil)⟩ := private_decl% (by cases v; rfl)
+
+private abbrev Entries := List (String × Nbt.Any)
+private def packed (xs : Entries) : Nbt.Fields :=
+  xs.foldr (fun kv rest => .cons ⟨kv.1⟩ kv.2.2 rest) .nil
+private theorem keys_packed (xs : Entries) (k : String) :
+    k ∈ canonicalFields (packed xs) ↔ k ∈ xs.map Prod.fst := by
+  induction xs with
+  | nil => simp [packed, canonicalFields]
+  | cons a xs ih =>
+    change k ∈ (canonicalFields (packed xs)).insertIfNew a.1 (nativeTag a.2) ↔ k ∈ a.1 :: xs.map Prod.fst
+    rw [Std.TreeMap.mem_insertIfNew, Std.compare_eq_iff_eq, ih, List.mem_cons, eq_comm (a := a.1)]
+private theorem get_packed {xs : Entries} {k : String} {v : Nbt.Any}
+    (unique : (xs.map Prod.fst).Nodup) (member : (k, v) ∈ xs) :
+    (canonicalFields (packed xs))[k]? = some (nativeTag v) := by
+  induction xs with
+  | nil => contradiction
+  | cons a xs ih =>
+    obtain ⟨j, w⟩ := a
+    simp only [List.map_cons, List.nodup_cons] at unique
+    simp only [List.mem_cons] at member
+    change ((canonicalFields (packed xs)).insertIfNew j (nativeTag w))[k]? = _
+    rcases member with e | mem
+    · cases e
+      rw [Std.TreeMap.getElem?_insertIfNew, ite_eq_left ⟨Std.compare_eq_iff_eq.mpr rfl, fun h => unique.1 ((keys_packed xs k).mp h)⟩]
+    · have diff : j ≠ k := fun same => unique.1 (by rw [same]; exact List.mem_map_of_mem mem)
+      simpa [Std.TreeMap.getElem?_insertIfNew, Std.compare_eq_iff_eq, diff] using ih unique.2 mem
+
+private theorem repack (m : Std.TreeMap String Nbt.Any)
+    (fixed : ∀ (k : String) (x : Nbt.Any), m[k]? = some x → nativeTag x = x) :
+    (canonicalFields (packed m.toList)).Equiv m := by
+  apply Std.TreeMap.Equiv.of_forall_constGet?_eq
+  intro k
+  cases h : m[k]? with
+  | some v =>
+    rw [get_packed (by simpa only [Std.TreeMap.map_fst_toList_eq_keys] using (Std.TreeMap.nodup_keys (t := m)))
+      (Std.TreeMap.mem_toList_iff_getElem?_eq_some.mpr h), fixed _ _ h]
+  | none =>
+    have empty : k ∉ m := by simp [Std.TreeMap.mem_iff_isSome_getElem?, h]
+    have absent : k ∉ canonicalFields (packed m.toList) := by
+      simp [keys_packed,Std.TreeMap.map_fst_toList_eq_keys, empty]
+    exact Std.TreeMap.getElem?_eq_none absent
+private theorem compound_fixed (m : Std.TreeMap String Nbt.Any)
+    (h : ∀ (k : String) (x : Nbt.Any), m[k]? = some x → nativeTag x = x) :
+    canonical (.compound (m.foldr (fun k x fs => .cons ⟨k⟩ x.2 fs) .nil)) =
+      .compound (m.foldr (fun k x fs => .cons ⟨k⟩ x.2 fs) .nil) := by
+  rw [canonical]
+  apply congrArg Nbt.Value.compound
+  apply Std.TreeMap.Equiv.foldr_eq
+  rw [Std.TreeMap.foldr_eq_foldr_toList]
+  exact repack m h
+
+mutual
+  private theorem fixedVal : {t : Nbt.Tag} → (v : Nbt.Value t) → canonical (canonical v) = canonical v
+    | _, .compound fs => by
+        rw [canonical.eq_1 fs]
+        exact compound_fixed _ (fixedFields fs)
+    | _, .list vs => by simp only [canonical.eq_2, fixedValues vs]
+    | _, .int _ | _, .long _ | _, .short _ | _, .byte _ | _, .float _ | _, .double _
+    | _, .string _ | _, .intArray _ | _, .byteArray _ | _, .longArray _ => rfl
+
+  private theorem fixedFields : (fs : Nbt.Fields) → ∀ (k : String) (x : Nbt.Any),
+      (canonicalFields fs)[k]? = some x → nativeTag x = x
+    | .nil, k, x, hit => by simp [canonicalFields] at hit
+    | .cons key v rest, k, x, hit => by
+      rw [canonicalFields, Std.TreeMap.getElem?_insertIfNew] at hit
+      split at hit
+      · cases hit
+        change (⟨_, canonical (canonical v)⟩ : Nbt.Any) = _
+        rw [fixedVal v]
+      · exact fixedFields rest k x hit
+
+  private theorem fixedValues : (xs : Nbt.Values) → canonicalValues (canonicalValues xs) = canonicalValues xs
+    | .nil => rfl
+    | .cons v vs => by simp only [canonicalValues, fixedVal v, fixedValues vs]
+end
+
+/-- Re-entering the native domain preserves every tag and surviving value. This
+makes a snapshot's unchanged-write comparison independent of any earlier materialization. -/
+@[simp] public theorem nativeTag_idempotent (v : Nbt.Any) : nativeTag (nativeTag v) = nativeTag v :=
+  private_decl% (by
+    cases v with | mk t v =>
+      change (⟨t, canonical (canonical v)⟩ : Nbt.Any) = _
+      rw [fixedVal]
+      rfl)
+
+/-- IntTag payloads pass through native normalization unchanged. -/
+@[simp] public theorem nativeTag_int (n : Int32) : nativeTag ⟨.int, .int n⟩ = ⟨.int, .int n⟩ :=
+  private_decl% rfl
+
+/-- Native equality compares normalized trees, including the terminal value of each
+compound key. List positions and distinct numeric tags remain observable. -/
+@[expose] public def SameTagValue (x y : Nbt.Any) : Prop := nativeTag x = nativeTag y
+
 /-- Load the declared initial document. This is a model initializer, not an object write. -/
 @[expose] public def Store.initialize {W A : Type} [Nbt.Repr A] (s : Store W) (g : Nbt.Global A) : Store W :=
-  s.put (.ofGlobal g) g.definition.initial
+  s.put (.ofGlobal g) (nativeTag g.definition.initial)
 
-/-- Initialization uses the same codec law as the public global declaration. -/
+/-- The model reads the normalized initial document through its host decoder. In
+particular, a field carrying raw compound syntax observes Minecraft's native contents. -/
 @[simp] public theorem Store.view_initialize {W A : Type} [Nbt.Repr A]
-    (s : Store W) (v : A) (name : Datapack.ResourcePath) (path : Nbt.Path) (fields : IR.Nbt.FieldPath path) :
-    (s.initialize (.init name path v fields)).view (.init name path v fields) = some v := by
-  simp [Store.initialize, Store.view, Store.put, Nbt.Global.init_decodes, Except.toOption]
+    (s : Store W) (g : Nbt.Global A) :
+    (s.initialize g).view g = (Nbt.FromNbt.fromNbt (nativeTag g.definition.initial)).toOption := by
+  simp [Store.initialize, Store.view, Store.put]
 
 /-- Writing a different registered location preserves the typed view of this one. -/
 @[simp] public theorem Store.view_put_other {W A : Type} [Nbt.Repr A] (s : Store W)
@@ -135,13 +275,13 @@ private def index? (n : Nat) (i : Int) : Option Nat :=
 private theorem index_nat (n i : Nat) : index? n (.ofNat i) = if i < n then some i else none := by
   have low : 0 ≤ Int.ofNat i := Int.natCast_nonneg _
   unfold index?
-  rw [if_neg (Int.not_lt.mpr low)]
+  rw [ite_eq_right (Int.not_lt.mpr low)]
   by_cases h : i < n
   · have high : Int.ofNat i < (n : Int) := Int.ofNat_lt.mpr h
-    rw [if_pos ⟨low, high⟩, if_pos h]
+    rw [ite_eq_left ⟨low, high⟩, ite_eq_left h]
     rfl
   · have high : ¬ Int.ofNat i < (n : Int) := fun e => h (Int.ofNat_lt.mp e)
-    rw [if_neg (high ∘ And.right), if_neg h]
+    rw [ite_eq_right (high ∘ And.right), ite_eq_right h]
 
 /-- A resolved singular path. Negative indices count from the end, as in Minecraft. -/
 public abbrev Selection := List (Nbt.PathSegment Int)
@@ -222,8 +362,8 @@ private theorem field_other (fs : Nbt.Fields) {k j : Nbt.Key} (h : j ≠ k) (v :
     | nil => simp [replaceField, Ne.symm h]
     | cons name data rest =>
       by_cases last : name = k ∧ (field rest k).isNone
-      · rw [replaceField, if_pos last, field_cons, field_cons, last.1, if_neg (Ne.symm h), if_neg (Ne.symm h)]
-      · simp only [replaceField, if_neg last, field_cons, field_other rest h ⟨tag, v⟩]
+      · rw [replaceField, ite_eq_left last, field_cons, field_cons, last.1, ite_eq_right (Ne.symm h), ite_eq_right (Ne.symm h)]
+      · simp only [replaceField, ite_eq_right last, field_cons, field_other rest h ⟨tag, v⟩]
 
 /-- A write at one registered key leaves all selections at another key unchanged. -/
 public theorem Store.select_replace_other {W : Type} {s t : Store W} {k j : StorageKey}
@@ -272,11 +412,11 @@ private theorem field_self (fs : Nbt.Fields) (k : Nbt.Key) (v : Nbt.Any) :
     | nil => simp [replaceField]
     | cons name x rest =>
       by_cases last : name = k ∧ (field rest k).isNone
-      · rw [replaceField, if_pos last, field_cons, last.1]
+      · rw [replaceField, ite_eq_left last, field_cons, last.1]
         cases hit : field rest k with
         | none => simp
         | some _ => simp [hit] at last
-      · simp only [replaceField, if_neg last, field_cons, field_self rest k ⟨t, v⟩, Option.orElse_some]
+      · simp only [replaceField, ite_eq_right last, field_cons, field_self rest k ⟨t, v⟩, Option.orElse_some]
 
 private theorem putPath_select {p : Selection} {old : Option Nbt.Any} {v new : Nbt.Any}
     (h : putPath p old v = some new) : getPath p new = some v := by
@@ -373,7 +513,7 @@ private theorem index_ne {n i j : Nat} {a b : Int}
     (ha : 0 ≤ a) (hb : 0 ≤ b) (hne : a ≠ b)
     (ai : index? n a = some i) (bi : index? n b = some j) : i ≠ j := by
   unfold index? at ai bi
-  simp only [Int.not_lt.mpr ha, Int.not_lt.mpr hb, if_false] at ai bi
+  simp only [Int.not_lt.mpr ha, Int.not_lt.mpr hb, ite_false] at ai bi
   split at ai <;> split at bi <;> simp_all <;> omega
 
 private theorem children_frame {p q : Selection} (dj : Disjoint q p)
@@ -589,10 +729,10 @@ private theorem decode_child_index {a : Type} [Nbt.Repr a] {raw : Nbt.Any} {xs :
   change decodeView (index? (elements vs).length (Int.ofNat i) >>= fun j => (elements vs)[j]?) = _
   rw [index_nat]
   by_cases h : i < (elements vs).length
-  · rw [if_pos h]
+  · rw [ite_eq_left h]
     change ((elements vs)[i]? >>= fun v => (Nbt.FromNbt.fromNbt v).toOption) = _
     simpa using get i
-  · rw [if_neg h]
+  · rw [ite_eq_right h]
     change none = xs[i]?
     have size : xs.size ≤ i := by
       rw [len] at h
@@ -641,9 +781,9 @@ private theorem record_replace {a b : Type} [Nbt.Repr a] [Nbt.Repr b] (f : Nbt.F
   change field (replaceField fs f.key value) ⟨k⟩ = if k = f.key.text then some value else field fs ⟨k⟩
   by_cases eq : k = f.key.text
   · subst k
-    rw [if_pos rfl]
+    rw [ite_eq_left rfl]
     exact field_self fs f.key value
-  · rw [if_neg eq]
+  · rw [ite_eq_right eq]
     exact field_other fs (fun h => eq (congrArg Nbt.Key.text h)) value
 
 private theorem Store.replace_field_path_view {W a b : Type} [Nbt.Repr a] [Nbt.Repr b]
@@ -696,7 +836,7 @@ public theorem Store.replace_field_index_view {W a b : Type} [Nbt.Repr a] [Nbt.R
       simp only [putPath, asList]
       rfl
     rw [step]
-    rw [index_nat, if_pos inside]
+    rw [index_nat, ite_eq_left inside]
     change ((elements vs)[i]? >>= _) = _
     rw [atIndex]
     rfl
@@ -717,34 +857,12 @@ private def resolve {as : List ObjTy} (p : IR.Nbt.Path (Scope.Var Unit as .i32))
     (vs : Args Value as) : Selection :=
   p.segments.map (·.map (fun i => (i.lookup vs).word.toInt))
 
-mutual
-  private def canonical : {t : Nbt.Tag} → Nbt.Value t → Nbt.Value t
-    | _, .compound fs => .compound <|
-      ((canonicalFields fs).mergeSort (fun a b => decide (a.1.text ≤ b.1.text))).foldr
-        (fun (k, ⟨_, v⟩) fs => .cons k v fs) .nil
-    | _, .list vs => .list (canonicalValues vs)
-    | _, v => v
-
-  private def canonicalFields : Nbt.Fields → List (Nbt.Key × Nbt.Any)
-    | .nil => []
-    | .cons k v fs => (k, ⟨_, canonical v⟩) :: canonicalFields fs
-
-  private def canonicalValues : Nbt.Values → Nbt.Values
-    | .nil => .nil
-    | .cons v vs => .cons (canonical v) (canonicalValues vs)
-end
-
-/-- Tag-sensitive equality for finite native values, ignoring compound insertion order.
-Lists retain their order, and a numeric value of another tag is never an unchanged write. -/
-public def SameTagValue (x y : Nbt.Any) : Prop :=
-  private_decl% ((⟨x.1, canonical x.2⟩ : Nbt.Any) = ⟨y.1, canonical y.2⟩)
-
 /-- Comparing one tag value with itself is always a native no-op. -/
 @[simp] public theorem sameTagValue_refl (v : Nbt.Any) : SameTagValue v v := private_decl% rfl
 
 /-- Different IntTags change a native destination. -/
 @[simp] public theorem sameTagValue_int (x y : Int32) :
-    SameTagValue ⟨.int, .int x⟩ ⟨.int, .int y⟩ ↔ x = y := private_decl% (by simp [SameTagValue, canonical])
+    SameTagValue ⟨.int, .int x⟩ ⟨.int, .int y⟩ ↔ x = y := private_decl% (by simp [SameTagValue])
 
 private theorem canonical_words (vs : Nbt.Values) (xs : List Int32)
     (h : (elements vs).mapM (fun v => decodeView (some v)) = some xs) : canonicalValues vs = vs := by
@@ -763,6 +881,13 @@ private theorem canonical_words (vs : Nbt.Values) (xs : List Int32)
         cases v <;> try (cases first)
         simp only [canonicalValues, canonical, canonical_words rest ys tail]
 termination_by structural vs
+
+/-- Normalization is the identity on an integer list: every element is already a native scalar. -/
+public theorem nativeTag_words {tag : Nbt.Any} {xs : Array Int32}
+    (h : decodeView (some tag) = some xs) : nativeTag tag = tag := private_decl% (by
+  obtain ⟨vs, rfl, ok⟩ := decode_array h
+  change (⟨.list, .list (canonicalValues vs)⟩ : Nbt.Any) = _
+  rw [canonical_words vs _ ok])
 
 /-- A native unchanged-write comparison on two decoded integer lists preserves their
 typed views. The native canonicalization can reorder compound fields; an integer list
@@ -785,7 +910,7 @@ an intermediate tag. This covers changed-target failure as well as an invalid in
 @[expose] public def WriteStep {W : Type} (k : StorageKey) (p : Selection) (v : Nbt.Any)
     (s : Store W) (r : Except Unit (Value .unit)) (t : Store W) : Prop :=
   let unchanged := ∃ old, s.select k p = some old ∧ SameTagValue old v
-  match s.replace k p v with
+  match s.replace k p (nativeTag v) with
   | none => r = .error () ∧ t = s
   | some updated =>
     (unchanged ∧ r = .error () ∧ t = s) ∨ (¬unchanged ∧ r = .ok .unit ∧ t = updated)
@@ -798,14 +923,14 @@ an intermediate tag. This covers changed-target failure as well as an invalid in
 public theorem Store.satisfies_write {W : Type} (k : StorageKey) (p : Selection) (v : Nbt.Any)
     (s : Store W) (Q : Std.Do.PostCond (Value .unit) (Shape (Store W))) :
     Satisfies (Store.writeAction k p v) Q s ↔
-      match s.replace k p v with
+      match s.replace k p (nativeTag v) with
       | none => (Q.2.2.1 () s).down
       | some t =>
         let unchanged := ∃ old, s.select k p = some old ∧ SameTagValue old v
         (unchanged → (Q.2.2.1 () s).down) ∧ (¬ unchanged → (Q.1 .unit t).down) := by
   classical
   change ((∃ r u, WriteStep k p v s r u) ∧ ∀ r u, WriteStep k p v s r u → _) ↔ _
-  cases updated : s.replace k p v with
+  cases updated : s.replace k p (nativeTag v) with
   | none =>
     simp only [WriteStep, updated]
     constructor
@@ -836,55 +961,113 @@ public def Store.readAction {W : Type} (k : StorageKey) (p : Selection) (numeric
     | some ⟨.int, .int x⟩ => r = .ok (.i32 x)
     | some ⟨.list, .list xs⟩ =>
       if numeric then r = .error () else r = .ok (.i32 (Int32.ofNat (elements xs).length))
+    | some ⟨.string, .string text⟩ =>
+        if numeric then r = .error () else r = .ok (.i32 (Int32.ofNat (Lean.String.utf16Length text)))
     | _ => False)
 
-/-- Append a tag to the selected list, creating the list at a missing field. -/
-public def Store.appendAction {W : Type} (k : StorageKey) (p : Selection) (v : Nbt.Any) : Action (Store W) (Value .unit) :=
-  private_decl% (ofRelation fun s r t =>
-    let updated := do
-      let xs ← match s.select k p with
-        | none => some []
-        | some ⟨.list, .list vs⟩ => some (elements vs)
-        | _ => none
-      s.replace k p ⟨.list, .list (values (xs ++ [v]))⟩
-    match updated with
-    | some u => r = .ok .unit ∧ t = u
-    | none => r = .error () ∧ t = s)
+-- List edits return failure when selection or mutation produces no change.
+private def editList {W : Type} (k : StorageKey) (p : Selection)
+    (edit : Option Nbt.Any → Option (List Nbt.Any)) : Action (Store W) (Value .unit) :=
+  ofState fun s =>
+    match edit (s.select k p) >>= fun xs => s.replace k p ⟨.list, .list (values xs)⟩ with
+    | some u => (.ok .unit, u)
+    | none => (.error (), s)
 
-/-- Copy the source tag before changing its destination; a missing source uses Failure. -/
-public def Store.copyAction {W : Type} (dst src : StorageKey) (dp sp : Selection) (append : Bool) :
-    Action (Store W) (Value .unit) where
-  trans q s := match s.select src sp with
-    | none => (failure : Action (Store W) (Value .unit)).apply q s
-    | some v => (if append then Store.appendAction dst dp v else Store.writeAction dst dp v).apply q s
-  conjunctiveRaw := by
-    intro p q
-    apply Std.Do.SPred.bientails.of_eq
-    funext s
-    change _ = _
-    by_cases eq : s.select src sp = none
-    · simpa [eq] using congrFun ((failure : Action (Store W) (Value .unit)).conjunctive p q).to_eq s
-    · cases h : s.select src sp with
-      | none => contradiction
-      | some v =>
-        simpa [h] using congrFun ((if append then Store.appendAction dst dp v else Store.writeAction dst dp v).conjunctive p q).to_eq s
+private def insertList {W : Type} (k : StorageKey) (p : Selection) (front : Bool)
+    (items : List Nbt.Any) : Action (Store W) (Value .unit) :=
+  editList k p fun old => do
+    guard (!items.isEmpty)
+    let xs ← if old.isNone then some [] else asList old
+    let ys := items.map nativeTag
+    return if front then ys ++ xs else xs ++ ys
 
-private def writeValue {as : List ObjTy} (v : IR.Nbt.Write (Scope.Var Unit as .i32)) (xs : Args Value as) : Nbt.Any :=
+/-- Interpret a singular replacement, single-element insertion, or bulk list append.
+An empty source selection for bulk append is a native failure. -/
+@[expose] public def Store.modifyAction {W : Type} (mode : IR.Nbt.Modify) (k : StorageKey)
+    (p : Selection) (v : Nbt.Any) : Action (Store W) (Value .unit) := private_decl% (match mode with
+  | .set => Store.writeAction k p v
+  | .append => insertList k p false [v]
+  | .prepend => insertList k p true [v]
+  | .appendAll => match v with
+    | ⟨.list, .list vs⟩ => insertList k p false (elements vs)
+    | _ => failure)
+
+/-- Copy the complete source tag before modifying the destination, including overlapping paths. -/
+public def Store.copyAction {W : Type} (dst src : StorageKey) (dp sp : Selection) (mode : IR.Nbt.Modify) :
+    Action (Store W) (Value .unit) := do
+  let v ← ofState fun s : Store W => ((s.select src sp).elim (.error ()) .ok, s)
+  Store.modifyAction mode dst dp v
+
+private def removeAction {W : Type} (k : StorageKey) (p : Selection) (i : Int) : Action (Store W) (Value .unit) :=
+  editList k p fun old => do
+    let xs ← asList old
+    return xs.eraseIdx (← index? xs.length i)
+
+/-- A successful typed snapshot copies the selected native contents. A missing path fails.
+A tag incompatible with the declared schema is outside the well-formed ownership contract. -/
+public def Store.snapshotAction {W : Type} (schema : Nbt.Schema) (k : StorageKey) (p : Selection) :
+    Action (Store W) (Value (.snapshot schema)) :=
+  ofRelation fun s r u => u = s ∧ match s.select k p with
+    | none => r = .error ()
+    | some raw => ∃ v : Nbt.Value schema.tag, nativeTag raw = ⟨schema.tag, v⟩ ∧ r = .ok (.snapshot v)
+
+/-- Once the source's native contents have the expected tag, snapshotting preserves
+the store and returns precisely those contents. -/
+public theorem Store.satisfies_snapshot {W : Type} {schema : Nbt.Schema} {k : StorageKey} {p : Selection}
+    {s : Store W} {raw : Nbt.Any} {v : Nbt.Value schema.tag} {Q : Std.Do.PostCond (Value (.snapshot schema)) (Shape (Store W))}
+    (selected : s.select k p = some raw) (contents : nativeTag raw = ⟨schema.tag, v⟩) :
+    Satisfies (Store.snapshotAction schema k p) Q s ↔ (Q.1 (.snapshot v) s).down := by
+  simp only [Store.snapshotAction, Satisfies, Std.Do.PredTrans.apply, ofRelation, selected, contents]
+  constructor
+  · rintro ⟨_, all⟩
+    exact all (.ok (.snapshot v)) s ⟨rfl, v, rfl, rfl⟩
+  · intro next
+    refine ⟨⟨.ok (.snapshot v), s, rfl, v, rfl, rfl⟩, ?_⟩
+    rintro _ _ ⟨rfl, w, equal, rfl⟩
+    have same : v = w := by simpa using equal
+    simpa only [← same] using next
+
+private def readNative {W : Type} {as : List ObjTy} (mode : IR.Nbt.ReadMode) (source : IR.Nbt.Source as)
+    (xs : Args Value as) : Action (Store W) (Value (mode.code source)) :=
+  match mode, source with
+  | .one, .reference (.global root) p => Store.snapshotAction p.schema (fromRef root) (resolve p xs)
+  | _, _ => unavailable
+
+/-- Raw contents of an immutable value whose tag is already known. -/
+@[expose] public def nativeValueTag {t : Nbt.Tag} : Value (.nbt (some t)) → Nbt.Any
+  | .nbt value => ⟨t, value⟩
+
+/-- The raw native contents of a value with a trusted document schema. -/
+@[expose] public def taggedValue {s : Nbt.Schema} : Value (.snapshot s) → Nbt.Any
+  | .snapshot v => ⟨s.tag, v⟩
+
+private def writeValue {as : List ObjTy} (v : IR.Nbt.Write (IR.Nbt.V as)) (xs : Args Value as) : Option Nbt.Any :=
   match v with
-  | .literal v => v
-  | .i32 v => ⟨.int, .int (v.lookup xs).word⟩
+  | .literal v => some v
+  | .i32 v => some ⟨.int, .int (v.lookup xs).word⟩
+  | .snapshot v => some (taggedValue (v.lookup xs))
+  | .tagged v => some (nativeValueTag (v.lookup xs))
+  | .quoted _ => none
+
+private def globalNbtMemory {W : Type} {as : List ObjTy} {a : ObjTy} :
+    IR.Nbt.Op as a → Args Value as → Action (Store W) (Value a)
+  | .inspectRef (.global root) p test, xs => Store.readAction (fromRef root) (resolve p xs) test
+  | .putRef (.global root) p v mode, xs =>
+    match writeValue v xs with
+    | some tag => Store.modifyAction mode (fromRef root) (resolve p xs) tag
+    | none => unavailable
+  | .copyRef (.global dst) dp (.global src) sp mode, xs =>
+    Store.copyAction (fromRef dst) (fromRef src) (resolve dp xs) (resolve sp xs) mode
+  | .removeRef (.global root) p i, xs => removeAction (fromRef root) (resolve p xs) (i.lookup xs).word.toInt
+  | .read mode source, xs => readNative mode source xs
+  | _, _ => unavailable
 
 private def globalMemory {W : Type} {g : Grade} {as : List ObjTy} {a : ObjTy} :
     MemoryOp g as a → Args Value as → Action (Store W) (Value a)
   | .scoreRead (mode := .constant) slot, .nil => pure (.i32 slot.value)
   | .scoreRead (mode := .mutable) slot, .nil => ofState (fun s => (.ok (.i32 (s.scores slot.key)), s))
   | .scoreWrite slot, .cons (.i32 v) .nil => ofState (fun s => (.ok .unit, s.putScore slot.key v))
-  | .nbt (.inspectRef (.global root) p test), xs => Store.readAction (fromRef root) (resolve p xs) test
-  | .nbt (.putRef (.global root) p v append), xs =>
-    (if append then Store.appendAction else Store.writeAction) (fromRef root) (resolve p xs) (writeValue v xs)
-  | .nbt (.clearRef (.global root) p), xs => Store.writeAction (fromRef root) (resolve p xs) ⟨.list, .list .nil⟩
-  | .nbt (.copyRef (.global dst) dp (.global src) sp append), xs =>
-    Store.copyAction (fromRef dst) (fromRef src) (resolve dp xs) (resolve sp xs) append
+  | .nbt op, xs => globalNbtMemory op xs
   | _, _ => unavailable
 
 /-- Interpret initialized scores and singular typed global storage using the given environment transition

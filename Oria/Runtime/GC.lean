@@ -21,9 +21,9 @@ private theorem storageBelow (storage : ResourceId) (req : ReqRow := Req.none)
   simp only [Data.grade, DataTarget.storage_requirements, Req.none, BitVec.zero_or]
   cases handled <;> decide
 
-private def todo : Nbt.Path Scalar (Nbt.Value .compound) := .key "gc_todo"
-private def object : Nbt.Path Scalar (Nbt.Value .compound) := .key "gc_object"
-private def slot (index : Val Int32) : Nbt.Path Scalar (Nbt.Value .compound) :=
+private def todo : Nbt.Query := .key "gc_todo"
+private def object : Nbt.Query := .key "gc_object"
+private def slot (index : Val Int32) : Nbt.Query :=
   (Nbt.Path.key "slots").at (.dynamic index)
 
 private def panic (c : Config) : Prog grade Int32 :=
@@ -37,24 +37,24 @@ private def require (c : Config) (action : Prog grade Int32) : Prog grade Int32 
   catch _ =>
     panic c
 
-private def get (c : Config) (storage : ResourceId) (path : Nbt.Path Scalar (Nbt.Value .compound)) : Prog grade Int32 :=
+private def get (c : Config) (storage : ResourceId) (path : Nbt.Query) : Prog grade Int32 :=
   require c ((Data.get (.storage storage) (some path)).weaken (storageBelow storage))
 
 /-- Writes are idempotent; native 'unchanged' does not indicate corruption. -/
-private def put (storage : ResourceId) (path : Nbt.Path Scalar (Nbt.Value .compound)) (value : Val Int32) : Prog grade Unit :=
+private def put (storage : ResourceId) (path : Nbt.Query) (value : Val Int32) : Prog grade Unit :=
   (Data.modify (.storage storage) path .set (.value (.hole .i32 value))).ignore.weaken
     (storageBelow storage _ (by simp) true)
 
-private def copy (target : ResourceId) (path : Nbt.Path Scalar (Nbt.Value .compound))
-    (source : ResourceId) (sourcePath : Nbt.Path Scalar (Nbt.Value .compound)) : Prog grade Unit :=
+private def copy (target : ResourceId) (path : Nbt.Query)
+    (source : ResourceId) (sourcePath : Nbt.Query) : Prog grade Unit :=
   (Data.modify (.storage target) path .set (.from (.storage source) (some sourcePath))).ignore.weaken
     (storageBelow target _ (by simp) true)
 
-private def append (c : Config) (storage : ResourceId) (path : Nbt.Path Scalar (Nbt.Value .compound)) : Prog grade Int32 :=
+private def append (c : Config) (storage : ResourceId) (path : Nbt.Query) : Prog grade Int32 :=
   require c ((Data.modify (.storage c.runtime) todo .append (.from (.storage storage) (some path))).weaken
     (storageBelow c.runtime _ (by simp)))
 
-private def putBit (storage : ResourceId) (path : Nbt.Path Scalar (Nbt.Value .compound)) (bit : Val Int32) : Prog grade Unit :=
+private def putBit (storage : ResourceId) (path : Nbt.Query) (bit : Val Int32) : Prog grade Unit :=
   (Prog.branch (bit == 0)
     (Data.modify (.storage storage) path .set (.ofNbt (0 : Int32))).ignore
     (Data.modify (.storage storage) path .set (.ofNbt (1 : Int32))).ignore).weaken (by

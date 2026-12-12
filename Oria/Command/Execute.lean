@@ -104,28 +104,38 @@ public structure Scope (v : ObjTy → Type) where
   effects : EffRow
   captureSuccess : Bool
   captureResult : Bool
+  /-- Run the body only when the traversal yields exactly one context. -/
+  exactlyOne : Bool := false
 
 namespace Scope
 
 @[expose] public def ofSteps {v : ObjTy → Type} (steps : List (Step v)) : Scope v :=
   let change := steps.foldl (fun (c : ContextChange) step => c.seq step.change) ContextChange.id
   let fragment := Fragment.spaced (.token "execute" :: steps.map Step.fragment)
-  Scope.mk { fragment with requirements := change.need } change
-    (steps.foldl (fun e step => e ||| step.kind.effects) Eff.none)
-    (steps.any (fun step => step.kind.capturesSuccess))
-    (steps.any (fun step => step.kind.capturesResult))
+  { fragment := {fragment with requirements := change.need}, change,
+    effects := steps.foldl (fun e step => e ||| step.kind.effects) Eff.none,
+    captureSuccess := steps.any (fun step => step.kind.capturesSuccess),
+    captureResult := steps.any (fun step => step.kind.capturesResult) }
 
 @[expose] public def grade {v : ObjTy → Type} (scope : Scope v) (body : Grade) : Grade :=
   ⟨scope.change.apply body.req, scope.effects ||| body.handled.eff⟩
 
+/-- An entity binding supplies the executor and reads the selector's own context. -/
+public theorem grade_as {v : ObjTy → Type} (s : Selector) (g : Grade) :
+    (ofSteps (v := v) [.as s]).grade g =
+      ⟨s.requirements ||| (g.req &&& ~~~Req.executor),
+       (Eff.world ||| Eff.scoreboardRead ||| Eff.random) ||| g.handled.eff⟩ := by
+  simp [ofSteps, grade, Step.as, Step.change, Kind.change, Kind.effects, ContextChange.apply,
+    Req.none, Eff.none]
+
 @[expose] public def map {v w : ObjTy → Type} (f : ∀ {a}, v a → w a) (scope : Scope v) : Scope w :=
-  Scope.mk (scope.fragment.map f) scope.change scope.effects scope.captureSuccess scope.captureResult
+  {scope with fragment := scope.fragment.map f}
 
 public def traverseK {v w : ObjTy → Type} {r : Type u}
     (visit : ∀ {a}, v a → (w a → r) → r)
     (scope : Scope v) (next : Scope w → r) : r :=
   scope.fragment.traverseK visit fun fragment =>
-    next ⟨fragment, scope.change, scope.effects, scope.captureSuccess, scope.captureResult⟩
+    next {scope with fragment}
 
 @[expose] public def AllT {v : ObjTy → Type} (p : ∀ {a}, v a → Type u) (scope : Scope v) :=
   scope.fragment.AllT p
@@ -135,7 +145,7 @@ public def traverseKAllT {v : ObjTy → Type} {p : ∀ {a}, v a → Type u} {w :
     (visit : ∀ {a} (value : v a), p value → (w a → r) → r)
     (scope : Scope v) (evidence : scope.AllT p) (next : Scope w → r) : r :=
   scope.fragment.traverseKAllT visit evidence fun fragment =>
-    next ⟨fragment, scope.change, scope.effects, scope.captureSuccess, scope.captureResult⟩
+    next {scope with fragment}
 
 @[simp] public theorem map_grade {v w : ObjTy → Type}
     (f : ∀ {a}, v a → w a) (scope : Scope v) (g : Grade) :

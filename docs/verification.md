@@ -115,11 +115,68 @@ fan-out queries, foreign tag conversions, or raw malformed game state.
 At `checkpoint` or `yield`, `Store.model rely` admits precisely the state pairs in
 `rely`. Build a relation from `Store.Preserves` and any invariants on shared fields;
 for example, an IntTag can change value while retaining its tag. `checkpoint_view_wp`
-transports all predicates on a view that the relation preserves. Treat this relation
-as a rely condition: the compiler's task slot and `#phase` protocol
-exclude competing verified users of task-owned scratch by convention. Raw Minecraft
-commands can still edit storage between slices. An external input or key must be
-snapshotted to protected scratch before relying on its contents after a checkpoint.
+transports all predicates on a view that the relation preserves. `#phase` excludes
+reentrant Oria entry during a slice. Across a checkpoint the rely condition has to
+account for other live tasks, ordinary entries, and raw Minecraft commands that
+can write shared storage. Snapshot an external input into the task's local values
+or protect it with an ownership condition before relying on it across suspension.
+
+## Registered entry invariants
+
+`Oria.Verification.EntryPoints` generates source proof obligations from a closed
+`Datapack.Spec`. The following pack has one public entry.
+
+```lean
+import Oria
+import Oria.Datapack
+import Oria.Verification.EntryPoints
+meta import Oria
+meta import Oria.Datapack
+
+open Oria Oria.Verification Oria.Verification.Datapack
+
+@[mcfunction] private def keep : Prog .pure Unit := Prog.pure Val.unit
+private def game := Oria.Datapack.build {ns := "example"} do
+  Oria.Datapack.entry "keep" keep.ref
+private def plan := entry_plan% game
+
+example (I : Nat → Prop) : plan.Preserves (Model.pure Nat) I := by
+  entry_cases
+  case entry_keep_0 => intros; simpa [keep, boundary, post]
+```
+
+`entry_plan%` reads the same spec as the exporter. It checks the ordered public role,
+path, declaration identity and grade against `Spec.registrations`. Two aliases of
+one function get two positions. Load hooks, tick hooks and task bodies each get a
+goal. A closed plan checks the inventory equality with `rfl` or Lean's finite
+`native_decide` reflection. Supply `entry_plan% game covering (by ...)` to use a
+separate equality proof. A verification module using native reflection imports
+the pack for meta evaluation as well. To open a private application hook from
+another module, use `import all` for the application module defining that hook.
+
+Each obligation uses the definition witness emitted by `@[mcfunction]` and the
+source predicate transformer. Its postcondition requires the same Lean predicate
+on both normal and recoverable Failure states. Named callees use the chosen model.
+Install their recipes or supply contracts for their calls. Unavailable operations
+in the default model have a false precondition. The initial state has a separate
+establishment obligation. A reload hook runs against retained data.
+`Plan.PreservesWhere` selects a group by role or public path, and `Plan.combine`
+requires its exact complement. `Plan.sequence_preserves` covers any finite sequence
+of registered logical invocations, including calls following a failed entry.
+
+For tasks, use `Store.model (atSuspension invariant rely)` before linking callees.
+`suspension_conditions` requires the invariant at the park, an available resumption,
+and the continuation's postcondition for **every** state allowed by the original
+rely. `Stable.interleaving` lifts a one-step peer preservation proof to zero or
+more steps. Source WPs cover explicit checkpoint/yield operations and the contracts
+of resumable callees. Compiler-inserted parking at call boundaries, launch and
+cancellation, GC, reload housekeeping and external commands require separate
+runtime or environment contracts.
+
+The [checked pack](../Oria/Proofs/DatapackVerification.lean) exercises aliases,
+both hook kinds, a write followed by Failure, a task, and empty registration tables.
+The [verification API](../Oria/Verification/Datapack.lean) gives the composition
+and suspension theorems.
 
 ## Managed score tables
 

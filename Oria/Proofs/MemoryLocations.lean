@@ -11,8 +11,8 @@ namespace Oria.Proofs.MemoryLocations
 
 open Oria Oria.Target.DP121 Oria.Lower.DP121
 
-private def cfg : Heap.Config := ⟨.ofString "heap:runtime", .ofString "heap.oria"⟩
-private def cell := Stack.slot cfg.storage .current .locals 0
+private def cfg : Heap.Config := ⟨⟨.ofString "heap:runtime", none⟩, .ofString "heap.oria"⟩
+private def cell := Stack.slot cfg.workspace .current .locals 0
 private def shape : Representation.HeapLayout 1 :=
   ⟨.option .i32, `some, 1, #v[.scalar]⟩
 private def code := Heap.allocate cfg shape #v[.loc (.storage cell)] (.storage cell)

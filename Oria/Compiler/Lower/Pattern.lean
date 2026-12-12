@@ -126,7 +126,7 @@ private def complete (objects : ObjectCatalog) (a : ObjTy) (names : List Lean.Na
       match objects.schema? id with
       | some schema => schema.constructors.all (fun constructor => names.contains constructor.name)
       | none => false
-  | .unit | .bool | .i32 | .ref _ | .nbt _ | .nbtRef _ => false
+  | .unit | .bool | .i32 | .ref _ | .nbt _ | .snapshot _ | .nbtRef _ => false
 
 private abbrev Used := Std.HashSet Nat
 
@@ -143,7 +143,7 @@ private partial def compile {Γ types : List ObjTy} {joins : List (List ObjTy)} 
   let first :: _ := rows | none
   if let some bindings := allBindings? first.patterns values then
     return (.jump first.target (first.arguments (.id Unit Γ) bindings), {first.index})
-  match values with
+  match (dependent := true) values with
   | .nil => none
   | .cons (a := .i32) value rest =>
       match rows.findSome? headI32? with

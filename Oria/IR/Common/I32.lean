@@ -37,18 +37,18 @@ public theorem divide_pos (a b : Int32) (positive : 0 < b.toInt) :
     rw [← Int32.toInt_inj, Int32.toInt_mod, Int32.toInt_zero, Int.dvd_iff_tmod_eq_zero]
   have correction : (a % b ≠ 0 ∧ ((a < 0) ≠ (b < 0))) ↔ ¬ (0 ≤ a.toInt ∨ b.toInt ∣ a.toInt) := by
     simp [ne_eq, rem, sign, Int32.lt_iff_toInt_lt, Int32.toInt_zero, Int.not_le, and_comm]
-  rw [divide, if_neg nz]
+  rw [divide, ite_eq_right nz]
   dsimp only
   rw [truncated, Int.tdiv_eq_ediv]
   by_cases h : 0 ≤ a.toInt ∨ b.toInt ∣ a.toInt
-  · rw [if_neg (fun hc => correction.mp hc h), if_pos h, Int.add_zero]
+  · rw [ite_eq_right (fun hc => correction.mp hc h), ite_eq_left h, Int.add_zero]
   · have sb : Int.sign b.toInt = 1 := by
       have positiveSign (z : Int) (pos : 0 < z) : Int.sign z = 1 := by
         cases z with
         | ofNat n => cases n with | zero => exact (Int.lt_irrefl 0 pos).elim | succ n => rfl
         | negSucc n => omega
       exact positiveSign _ positive
-    rw [if_pos (correction.mpr h), if_neg h, sb]
+    rw [ite_eq_left (correction.mpr h), ite_eq_right h, sb]
     simp
 
 /-- Java scoreboard remainder. A nonzero result has the sign of the divisor. -/

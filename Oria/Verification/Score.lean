@@ -53,7 +53,7 @@ retain their current values on reload; constant observations follow the declarat
     (s : Store W) (t : Score.Table .mutable n) (i : Fin n) :
     (s.initializeTable t).score t i = t.initial.get i := by
   change (if t.name = t.name then if h : i.val < n then t.initial.get ⟨i.val, h⟩ else _ else _) = _
-  rw [if_pos rfl, dif_pos i.isLt]
+  rw [ite_eq_left rfl, dite_eq_left i.isLt]
 
 /-- The logical array view always has its declared width. -/
 @[simp] public theorem Store.size_words {W : Type} {m : Score.Access} {n : Nat}

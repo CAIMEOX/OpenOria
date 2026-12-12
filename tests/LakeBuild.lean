@@ -51,7 +51,7 @@ private def checkRegions (reports output : FilePath) : IO Unit := do
   let functions ← (← previewPack.walkDir).filterM fun p => return p.extension == some "mcfunction" && !(← p.isDir)
   let bodies ← functions.mapM IO.FS.readFile
   let minimum ← stat t "minimumRequired"
-  check (bodies.any (·.contains s!"matches {minimum}.. run return run function preview.task:__oria/task/budget-error"))
+  check (bodies.any (·.contains s!"matches {minimum}.. run return run function preview:zz_oria/task/budget-error"))
     "runtime wake guard uses the reported minimum"
   for region in regions do
     let charged ← stat region "workCost"

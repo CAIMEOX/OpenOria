@@ -45,6 +45,7 @@ mutual
     | .bool => mkCIdent ``ObjTy.bool
     | .i32 => mkCIdent ``ObjTy.i32
     | .nbt tag => Syntax.mkCApp ``ObjTy.nbt #[quoteNbtTag tag]
+    | .snapshot schema => Syntax.mkCApp ``ObjTy.snapshot #[quote schema]
     | .nbtRef schema => Syntax.mkCApp ``ObjTy.nbtRef #[quote schema]
     | .option a => Syntax.mkCApp ``ObjTy.option #[quoteType a]
     | .ref a => Syntax.mkCApp ``ObjTy.ref #[quoteType a]

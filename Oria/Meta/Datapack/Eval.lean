@@ -1,7 +1,8 @@
 module
 
 import Oria.Datapack.Artifact
-import Lean.Meta.Eval
+public import Oria.Datapack.Spec
+public import Lean.Meta.Eval
 
 namespace Oria.Datapack.Eval
 
@@ -10,7 +11,7 @@ private unsafe def specImpl (value : Lean.Expr) : Lean.MetaM Spec :=
   Lean.Meta.evalExpr Spec (Lean.mkConst ``Spec) value (checkMeta := false)
 
 @[implemented_by specImpl]
-opaque spec (value : Lean.Expr) : Lean.MetaM Spec
+public opaque spec (value : Lean.Expr) : Lean.MetaM Spec
 
 /-- Typed evaluator for the rendered files published by a checked pack declaration. -/
 private unsafe def artifactImpl (value : Lean.Expr) : Lean.MetaM Artifact :=

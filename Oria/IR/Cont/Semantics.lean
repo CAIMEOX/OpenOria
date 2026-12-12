@@ -14,6 +14,7 @@ public inductive Value : ObjTy → Type where
   | bool : Bool → Value .bool
   | i32 : Int32 → Value .i32
   | nbt {t : Option Nbt.Tag} : Nbt.ValueAt t → Value (.nbt t)
+  | snapshot {s : Nbt.Schema} : Nbt.Value s.tag → Value (.snapshot s)
   | nbtRef {s : Nbt.Schema} : Nat → Value (.nbtRef s)
   | ref {a : ObjTy} : Nat → Value (.ref a)
   | none {a : ObjTy} : Value (.option a)
@@ -87,6 +88,9 @@ public structure Model (s : Type := Unit) where
         | none => .failed
   | .checkpoint forced => model.checkpoint forced
   | .copy value => pure (.returned (atom env value))
+  | .unary .snapshotView value =>
+    let .snapshot v := atom env value
+    pure (.returned (.nbt v))
   | .unary op value => model.unary op (atom env value)
   | .binary op left right => model.binary op (atom env left) (atom env right)
   | .construct (.data constructor) args => model.construct constructor (evalArgs env args)

@@ -8,4 +8,7 @@ execute if data storage failure_unready:persistent roots."failure_unready:seed" 
 execute if data storage failure_unready:runtime arena run scoreboard players set #ok oria.test 0
 execute if data storage failure_unready:runtime stack run scoreboard players set #ok oria.test 0
 execute if data storage failure_unready:runtime initial_result run scoreboard players set #ok oria.test 0
+execute if data storage failure_unready:runtime memory_arg run scoreboard players set #ok oria.test 0
+execute if data storage failure_unready:runtime memory_draft run scoreboard players set #ok oria.test 0
+execute if data storage failure_unready:runtime memo run scoreboard players set #ok oria.test 0
 scoreboard players set #failure_ran oria.test 1

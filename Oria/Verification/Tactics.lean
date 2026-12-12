@@ -47,11 +47,11 @@ syntax "prog_let " Lean.binderIdent Lean.binderIdent Lean.binderIdent " := " ter
 macro_rules
   | `(tactic| prog_let $c $x $seen := $obs) => `(tactic|
       (prog_bind
-       rw [denote_pure, ($obs), satisfies_value]
+       erw [denote_pure, ($obs), satisfies_value]
        prog_intro $c $x $seen))
   | `(tactic| prog_let $c $x $seen := $obs carrying [$fs:ident,*]) => `(tactic|
       (prog_bind
-       rw [denote_pure, ($obs), satisfies_value]
+       erw [denote_pure, ($obs), satisfies_value]
        prog_intro $c $x $seen carrying [$fs,*]))
 
 /-- Bind a native I32 division whose operand observations and quotient are known,
@@ -97,11 +97,11 @@ syntax "prog_skip " Lean.binderIdent (" carrying " "[" ident,* "]")? : tactic
 macro_rules
   | `(tactic| prog_skip $c) => `(tactic|
       (try simp only [Bool.false_eq_true, ↓reduceIte]
-       rw [denote_pure, observe_unit, satisfies_value]
+       erw [denote_pure, observe_unit, satisfies_value]
        prog_intro $c _ _))
   | `(tactic| prog_skip $c carrying [$fs:ident,*]) => `(tactic|
       (try simp only [Bool.false_eq_true, ↓reduceIte]
-       rw [denote_pure, observe_unit, satisfies_value]
+       erw [denote_pure, observe_unit, satisfies_value]
        prog_intro $c _ _ carrying [$fs,*]))
 
 end

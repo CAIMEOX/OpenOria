@@ -30,7 +30,7 @@ private def guarded (config : Config) (family : String) (schema : StoragePath) (
   let ready : Score := ⟨.ofToken "#ready", config.objective⟩
   let panic : Score := ⟨.ofToken "#panic", config.objective⟩
   let status : Score := ⟨.ofToken "#global_ok", config.objective⟩
-  let scratch : StoragePath := ⟨memory.runtime, .key "schema_check"⟩
+  let scratch := memory.workspace.field "schema_check"
   let loadBody : List (Command .plain) := [
     .when .negative (.matches ready (.exact 1)) .returnFail,
     .scoreboard (.set panic 0), .scoreboard (.set ready 0),
@@ -57,7 +57,7 @@ private def documents (config : Config) : Except Diagnostic Emitted := do
       .store .success (.score status) (.data (.setValue target decl.initial.2))] ++ requireStatus status panic 1
   let present := globals.toList.flatMap fun (_, target) =>
     [.store .success (.score status) (.data (.get target))] ++ requireStatus status panic 1
-  guarded config "__oria/globals" ⟨memory.storage, .key "globals"⟩ (manifest globals) seeds present
+  guarded config "globals" ⟨memory.storage, .key "globals"⟩ (manifest globals) seeds present
 
 private def tables (config : Config) : Except Diagnostic Emitted := do
   if config.scores.isEmpty then return ⟨[], []⟩
@@ -81,7 +81,7 @@ private def tables (config : Config) : Except Diagnostic Emitted := do
     .str t.name.render, .str (match t.access with | .mutable => "mutable" | .constant => "constant"), Lean.toJson t.initial.size]
   let schema := (Lean.Json.arr #[.str config.objective.token.text,
     .arr (rows.qsort fun x y => x.compress < y.compress)]).compress
-  guarded config "__oria/scores" ⟨memory.storage, .key "scores"⟩ schema
+  guarded config "scores" ⟨memory.storage, .key "scores"⟩ schema
     (seeds.reverse ++ constants.reverse) (check.reverse ++ constants.reverse)
 
 /-- Initialize both kinds of owned global before callbacks. Reloading validates the

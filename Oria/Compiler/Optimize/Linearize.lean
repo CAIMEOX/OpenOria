@@ -1,6 +1,7 @@
 module
 
 public import Oria.IR.DP121.Program
+import Oria.Compiler.Optimize.Reachability
 import Std.Data.HashMap.Basic
 import Std.Data.HashSet.Basic
 
@@ -28,14 +29,16 @@ private def splice (lookup : FunctionRef .plain → Option Commands) (commands :
     return (no.id.render, rest.reverse.toArray ++ body)
   none
 
-private def step (definitions : Array Definition) (fixed : Std.HashSet String) : Array Definition := Id.run do
+private def step (definitions : Array Definition) (fixed : Std.HashSet String)
+    (directory : String) : Array Definition := Id.run do
   let mut uses : Std.HashMap String Nat := {}
   let mut bodies : Std.HashMap String Commands := {}
-  for ⟨_, definition⟩ in definitions do
+  for ⟨kind, definition⟩ in definitions do
     for (_, name) in definition.body.calls do
       uses := uses.insert name (uses.getD name 0 + 1)
-    if let .plain commands := definition.body then
-      bodies := bodies.insert definition.ref.id.render commands
+    match kind, definition.body with
+    | .plain, .plain commands => bodies := bodies.insert definition.ref.id.render commands
+    | .macro _, _ => pure ()
   let mut removed : Std.HashSet String := {}
   let mut changed : Std.HashSet String := {}
   let mut result := #[]
@@ -47,8 +50,7 @@ private def step (definitions : Array Definition) (fixed : Std.HashSet String) :
     | .plain, value =>
       let lookup (ref : FunctionRef .plain) : Option Commands := do
         let name := ref.id.render
-        guard (decide ref.id.path.Internal && !fixed.contains name && name != parent && uses.getD name 0 == 1 &&
-          ref.id.path.val != "__oria/load" && ref.id.path.val != "__oria/tick" &&
+        guard (!Reachability.externallyNamed ref.id directory && !fixed.contains name && name != parent && uses.getD name 0 == 1 &&
           !removed.contains name && !changed.contains name)
         let body ← bodies[name]?
         match body.back? with
@@ -67,10 +69,10 @@ private def step (definitions : Array Definition) (fixed : Std.HashSet String) :
 Scheduled and macro/Execute references participate in use counts. Each changing round
 removes a definition; public identities and shared or cyclic destinations remain addressable. -/
 public def run (definitions : Array ((kind : FunctionKind) × FunctionDef kind))
-    (fixed : Std.HashSet String := {}) :
+    (fixed : Std.HashSet String := {}) (directory : String := Datapack.internalDirectory #[]) :
     Array ((kind : FunctionKind) × FunctionDef kind) :=
-  let next := step definitions fixed
-  if _h : next.size < definitions.size then run next fixed else next
+  let next := step definitions fixed directory
+  if _h : next.size < definitions.size then run next fixed directory else next
 termination_by definitions.size
 
 end Oria.Optimize.Linearize

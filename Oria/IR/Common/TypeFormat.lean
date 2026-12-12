@@ -20,6 +20,7 @@ mutual
     | .i32 => "I32"
     | .nbt none => "Nbt"
     | .nbt (some t) => applied "Nbt" [t.format]
+    | .snapshot s => applied "Snapshot" [s.format]
     | .nbtRef s => applied "NbtRef" [s.format]
     | .option a => applied "Option" [formatType a]
     | .ref a => applied "Ref" [formatType a]

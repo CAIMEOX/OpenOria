@@ -37,9 +37,8 @@ example : ¬IR.Nbt.FieldPath ((Nbt.Path.key "values").at 0) := by decide
 
 #guard !(Datapack.ResourcePath.parse "other:state").isOk
 
-example (config : Lower.DP121.Config) (ns : Datapack.ResourceNamespace) :
-    ({ config with resourceNamespace := ns } : Lower.DP121.Config).dataNamespace =
-      config.dataNamespace := rfl
+example (config : Lower.DP121.Config) (place : Runtime.Placement) (key : IR.Score.Key) :
+    ({ config with placement := place } : Lower.DP121.Config).cell key = config.cell key := rfl
 
 example (g : Nbt.Global Int32) (n : Val Int32) :
     (do g := n : Prog IR.Nbt.writeGrade Unit) = Nbt.set g Nbt.Access.root (.i32 n) := rfl

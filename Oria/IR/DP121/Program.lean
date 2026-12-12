@@ -17,7 +17,8 @@ public structure Program where
 
 /-- Structured outgoing references, retaining their exact call kinds. -/
 public def Command.calls {mode : Mode} : Command mode → List (FunctionKind × String)
-  | .function ref | .schedule ref | .execute _ ref => [(.plain, ref.id.render)]
+  | .function ref | .schedule ref => [(.plain, ref.id.render)]
+  | .execute _ ref condition => (condition.toList ++ [ref]).map fun f => (.plain, f.id.render)
   | .functionWithStorage (schema := schema) ref _ => [(.macro schema, ref.id.render)]
   | .when _ _ command | .store _ _ command | .returnRun command => command.calls
   | .scoreboard _ | .data _ | .invoke _ | .native _ | .commandLimit | .returnValue _ | .returnFail => []

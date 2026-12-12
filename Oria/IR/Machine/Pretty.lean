@@ -32,6 +32,7 @@ private def operation {n : Nat} {functions : List Signature} {m : Nat}
   | .nbt op args => (MemoryOp.nbt op).format ++ " " ++
       tuple (args.foldl (fun out value => out ++ [atom names value]) [])
   | .checkpoint forced => if forced then "yield" else "checkpoint"
+  | .unary .snapshotView value => "snapshot.view " ++ atom names value
   | .unary .neg value => "neg " ++ atom names value
   | .unary .not value => "not " ++ atom names value
   | .binary operator left right =>
@@ -42,7 +43,7 @@ private def operation {n : Nat} {functions : List Signature} {m : Nat}
   | .call callee args => "call @" ++ toString callee.index.val ++ values names args
   | .command request => request.formatWith (fun value => atom names value)
   | .execute scope _ callee args =>
-      scope.fragment.formatWith (fun value => atom names value) ++
+      scope.formatWith (fun value => atom names value) ++
         " run @" ++ toString callee.index.val ++ values names args
   | .allocate layout args =>
       "allocate " ++ layout.type.format ++ " tag=" ++ toString layout.tag ++

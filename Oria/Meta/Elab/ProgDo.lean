@@ -289,8 +289,10 @@ private meta def bindAction
   mkValueBind binder.toType answer.toCarrier.toType program next
 
 private meta def normalizeGrade (g : Expr) : MetaM Simp.Result := do
+  -- A bitwise operation can become closed after projecting a symbolic row, even under
+  -- a binder in a closed grade. Keep the rewrite proof that exposes its numeric operands.
   let ctx ← Simp.mkContext (simpTheorems := #[← getSimpTheorems])
-    (config := { autoUnfold := true })
+    (config := { autoUnfold := true, implicitDefEqProofs := false })
   let methods := Simp.mkDefaultMethodsCore #[← Simp.getSimprocs]
   -- Preserve interface rewrites and let simp construct the proof from the original grade.
   -- Only unfold grade, context, and row helpers; keep numeric literals intact.

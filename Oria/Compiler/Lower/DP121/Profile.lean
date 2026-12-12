@@ -37,7 +37,7 @@ public def profile {s : Oria.Program.ClosedProgram} {p : IR.Machine.Program s} {
   for ⟨kind, f⟩ in target.functions do
     let count := match f.body with | .plain lines => lines.size | .macro lines => lines.size
     r := {r with commands := r.commands + count}
-    if !decide f.ref.id.path.Internal then r := {r with publicFunctions := r.publicFunctions + 1}
+    if !decide (f.ref.id.path.Internal config.directory) then r := {r with publicFunctions := r.publicFunctions + 1}
     else match kind with
       | .plain => r := {r with internalPlain := r.internalPlain + 1}
       | .macro _ => r := {r with internalMacro := r.internalMacro + 1}

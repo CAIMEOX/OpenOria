@@ -2,6 +2,7 @@ module
 
 public import Oria.Std.Command.Arg
 public import Oria.Nbt.Encode
+public import Oria.IR.Common.Nbt.Query
 
 set_option doc.verso true
 set_option doc.verso.module false
@@ -14,11 +15,33 @@ set_option linter.missingDocs true
 `ComputeContext` and `Provider` describe a number provider's evaluation context and expression.
 These host types construct commands, with runtime integers supplied through `Scalar.dynamic`.
 
-Command paths use `Nbt.Path Scalar (Nbt.Value .compound)`: field names and compound filters
-are static, while indices may be dynamic. `.all` and `.matching` can select multiple values;
+Command paths use `Nbt.Query`: field names are static, while indices and native
+compound filters may be supplied at runtime. `.all` and `.matching` can select multiple values;
 subsequent segments apply to every match. Native get, set from, and append from handle
 multiple matches differently; see [Data](##Oria.Std.Data).
 -/
+
+namespace Oria.Nbt
+
+/-- A game query can select fields, signed list indices, all elements, or elements
+matching a compound. Only an object known to hold a compound can fill a runtime filter. -/
+public abbrev Query := Path Std.Command.Arg.Scalar (IR.Nbt.Filter (Val (Data (some .compound))))
+
+public instance : Coe (Value .compound) (IR.Nbt.Filter (Val (Data (some .compound)))) := ⟨.static⟩
+
+/-- A path assembled entirely with host compound patterns stays static when consumed
+as a game query, including when its final field or index determined the inferred path type. -/
+public instance {i : Type} : Coe (Path i (Value .compound)) (Path i (IR.Nbt.Filter (Val (Data (some .compound))))) :=
+  ⟨fun q => q.bimap id .static⟩
+
+/-- Preserve native selection structure and encode runtime indices in their object types.
+Construction-time indices and patterns remain literal data. -/
+@[expose] public def Query.operands (q : Query) : IR.Nbt.Query EncodedVal :=
+  q.bimap
+    (fun | .static n => .static n | .dynamic x => .dynamic (x : EncodedVal .i32))
+    (fun | .static p => .static p | .dynamic v => .dynamic (v : EncodedVal (.nbt (some .compound))))
+
+end Oria.Nbt
 
 namespace Oria.Std.Command.Arg
 
@@ -156,23 +179,17 @@ public inductive DataOp where
 
 /-- Native string slicing, indexed by Java UTF-16 code units with an exclusive upper bound.
 Negative indices count from the end. Minecraft rejects out-of-bounds or reversed intervals. -/
-public inductive Slice where
-  /-- Keep the whole string. -/
-  | all
-  /-- Keep the suffix starting at the given index. -/
-  | from : Scalar → Slice
-  /-- Keep the given half-open interval. -/
-  | between : Scalar → Scalar → Slice
+public abbrev Slice := Oria.Nbt.Slice Scalar
 
 /-- A native data modify source. Its requirements combine those of its constituent arguments. -/
 public inductive DataSource where
   /-- An SNBT command fragment with host constants and typed dynamic holes. -/
   | value : Oria.Command.Fragment EncodedVal → DataSource
   /-- Native NBT copying. Omitting the path selects the source's root compound. -/
-  | from : DataTarget → Option (Nbt.Path Scalar (Nbt.Value .compound)) → DataSource
+  | from : DataTarget → Option (Nbt.Query) → DataSource
   /-- Read a string or the text form of a native scalar, then slice it.
   Lists and compounds are excluded from this text source. -/
-  | string : DataTarget → Nbt.Path Scalar (Nbt.Value .compound) → Slice → DataSource
+  | string : DataTarget → Nbt.Query → Slice → DataSource
   /-- Evaluate a provider and write a native IntTag or FloatTag. -/
   | compute : ComputeContext → Calculation → DataSource
 
@@ -185,23 +202,10 @@ public instance : Oria.Command.ArgCodec Nbt.Path where
   key := ⟨`minecraft.argument.nbt_path⟩
   encode path := ⟨[.literal (.path path)], Req.none⟩
 
-private def pathSegment : Nbt.PathSegment Scalar (Nbt.Value .compound) → Oria.Command.Fragment EncodedVal
-  | .key key => ⟨[.literal (.path (Nbt.Path.key key.text))], Req.none⟩
-  | .index index => .append (.token "[") <|
-      .append (Oria.Command.encode index).fragment (.token "]")
-  | .all => .token "[]"
-  | .matching pattern => .append (.token "[") <|
-      .append (.nbt pattern) (.token "]")
-
-private def pathSuffix (out : Oria.Command.Fragment EncodedVal) (segment : Nbt.PathSegment Scalar (Nbt.Value .compound)) :=
-  out.append (match segment with
-    | .key _ => .prepend "." (pathSegment segment)
-    | _ => pathSegment segment)
-
-/-- Preserve path structure, reuse the integer codec for each index, and emit static filters as SNBT. -/
-public instance : Oria.Command.ArgCodec (Nbt.Path Scalar (Nbt.Value .compound)) where
+/-- Encode an NBT path argument using the same native grammar as document selection. -/
+public instance : Oria.Command.ArgCodec Nbt.Query where
   key := ⟨`minecraft.argument.nbt_path⟩
-  encode path := ⟨private_decl% ((path.tail.foldl pathSuffix (pathSegment path.head)).segments), Req.none⟩
+  encode q := ⟨(IR.Nbt.Query.fragment q.operands).segments, Req.none⟩
 
 namespace Nbt.Path
 
@@ -213,22 +217,31 @@ namespace Nbt.Path
     (Oria.Command.encode value).fragment.requirements = Req.none := by
   rfl
 
-@[simp] public theorem scalar_encode_requirements (value : Nbt.Path Scalar (Nbt.Value .compound)) :
+@[simp] public theorem scalar_encode_requirements (value : Nbt.Query) :
     (Oria.Command.encode value).requirements = Req.none := rfl
 
-@[simp] public theorem scalar_encode_fragment_requirements (value : Nbt.Path Scalar (Nbt.Value .compound)) :
+@[simp] public theorem scalar_encode_fragment_requirements (value : Nbt.Query) :
     (Oria.Command.encode value).fragment.requirements = Req.none :=
   scalar_encode_requirements value
 
 end Nbt.Path
 
+/-- Context needed by the receiver before evaluating its path. -/
+@[expose] public def DataTarget.requirements : DataTarget → ReqRow
+  | .storage _ => Req.none
+  | .entity e => e.requirements
+  | .block p => Req.dimension ||| p.requirements
+
+/-- Retain the receiver class and its typed operands through native NBT lowering. -/
+@[expose] public def DataTarget.target (t : DataTarget) : IR.Nbt.Target EncodedVal t.requirements :=
+  match t with
+  | .storage id => .storage id
+  | .entity e => .entity e.requirements (Oria.Command.encode e).fragment.segments
+  | .block p => .block p.requirements (Oria.Command.encode p).fragment.segments
+
 public instance : Oria.Command.ArgCodec DataTarget where
   key := ⟨`minecraft.argument.data_target⟩
-  encode
-    | .storage id => .spaced [.token "storage", (Oria.Command.encode id).fragment]
-    | .entity target => .spaced [.token "entity", (Oria.Command.encode target).fragment]
-    | .block pos => .require Req.dimension <|
-        .spaced [.token "block", (Oria.Command.encode pos).fragment]
+  encode t := ⟨t.target.fragment.segments, t.requirements⟩
 
 public instance : Oria.Command.ArgCodec ComputeContext where
   key := ⟨`minecraft.argument.compute_context⟩
@@ -314,18 +327,13 @@ public instance : Oria.Command.ArgCodec DataSource where
 
 namespace DataTarget
 
-/-- Execution context required to access the target. -/
-@[expose] public def requirements (value : DataTarget) : ReqRow :=
-  (Oria.Command.encode value).requirements
+@[simp] public theorem storage_requirements (id : ResourceId) : requirements (.storage id) = Req.none := rfl
 
-@[simp] public theorem storage_requirements (id : ResourceId) : requirements (.storage id) = Req.none := by
-  simp [requirements, Oria.Command.encode, Oria.Command.ArgCodec.encode,
-    Oria.Command.EncodedArg.requirements, Oria.Command.Fragment.spaced,
-    Oria.Command.Fragment.append, Oria.Command.Fragment.token, Oria.Command.Fragment.space, Req.none]
+@[simp] public theorem encode_requirements (value : DataTarget) :
+    (Oria.Command.encode value).requirements = requirements value := rfl
 
 @[simp] public theorem encode_fragment_requirements (value : DataTarget) :
-    (Oria.Command.encode value).fragment.requirements = requirements value := by
-  rfl
+    (Oria.Command.encode value).fragment.requirements = requirements value := rfl
 
 end DataTarget
 
@@ -349,7 +357,7 @@ namespace DataSource
     Oria.Command.EncodedArg.requirements, Oria.Command.Fragment.spaced,
     Oria.Command.Fragment.append, Oria.Command.Fragment.token, Oria.Command.Fragment.space, Req.none]
 
-@[simp] public theorem from_requirements (target : DataTarget) (path : Option (Nbt.Path Scalar (Nbt.Value .compound))) :
+@[simp] public theorem from_requirements (target : DataTarget) (path : Option (Nbt.Query)) :
     requirements (.from target path) = target.requirements := by
   cases path <;>
     simp [requirements, Oria.Command.encode, Oria.Command.ArgCodec.encode,

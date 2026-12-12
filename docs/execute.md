@@ -95,6 +95,11 @@ The body is synchronous: its grade must satisfy `g.canSuspend = false`. Cooperat
 suspension occurs outside Execute scopes; the current task cost model diagnoses Execute
 traversal as unknown. See [cooperative tasks](tasks.md).
 
+`Execute.asSingle selector body` runs a synchronous Unit body as the sole matching
+entity and skips it for zero or multiple matches. The native `if function` modifier
+counts the sources before dispatching any body. The selected executor remains bound
+throughout the body. `Data.ensure` uses this scope to write and read back the same entity.
+
 ```lean
 Execute.forEach [
   .as (.allPlayers {gameMode := some (.exclude .spectator)}),

@@ -17,7 +17,8 @@ public structure Pair where
   deriving Oria.Object
 
 @[mcfunction]
-private def sum (p : Val Pair) : Prog .pure Int32 := return p.x + p.y
+private def project (p : Val Pair) :=
+  Scoreboard.set (.named "#projection") points (p.x + p.y)
 
 @[mcfunction]
 private def identity (x : Val Int32) : Prog .pure Int32 := return (x + 0) * 1
@@ -40,6 +41,14 @@ private def left (n : Val Int32) := Scoreboard.add (.one (.named "#count")) poin
 
 @[mcfunction]
 private def right (n : Val Int32) := Scoreboard.add (.one (.named "#count")) points n
+
+@[mcfunction]
+private def echoWord (n : Val Int32) := Scoreboard.set (.named "#echo") points n
+
+@[mcfunction]
+private def echoTwice (n : Val Int32) := show Prog _ Int32 from do
+  (echoWord.call n).discard
+  return ← echoWord.call n
 
 @[mcfunction]
 private def arithmetic (x : Val Int32) : Prog .pure Int32 := do
@@ -262,13 +271,16 @@ private def run := show Prog _ Unit from do
   Scoreboard.set (.named "#invalidation0") points cached
   let cached ← invalidation.call 1
   Scoreboard.set (.named "#invalidation1") points cached
+  let lo ← echoTwice.call (-2147483648)
+  Scoreboard.set (.named "#macro_min") points lo
+  let hi ← echoTwice.call 2147483647
+  Scoreboard.set (.named "#macro_max") points hi
   let alias ← captureAlias.call 99
   Scoreboard.set (.named "#alias_missing") points alias
   let alias ← captureAlias.call 1
   Scoreboard.set (.named "#alias_present") points alias
   let p ← Pair.mk n (n + 1)
-  let total ← sum.call p
-  Scoreboard.set (.named "#projection") points total
+  project.call p
   let v ← identity.call n
   Scoreboard.set (.named "#identity") points v
   let bit ← succeeded.call

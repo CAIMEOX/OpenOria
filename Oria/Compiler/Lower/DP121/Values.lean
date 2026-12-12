@@ -16,7 +16,7 @@ public def position (ctx : Calling.Context program k)
     (id : Nat) (frame : Stack.Frame) : Except Diagnostic (Option Place) := do
   let assigned := (ctx.plan.functions.get i).blocks.get b |>.assignment
   let some home := assigned.homes.toArray[id]? | throw (failure i)
-  pure (home.map (Stack.place ctx.bank ctx.storage frame))
+  pure (home.map (Stack.place ctx.bank ctx.workspace frame))
 
 public def operand {n : Nat} (ctx : Calling.Context program k)
     (i : Fin (Machine.signatures program.table source).length) (b : Fin (program.definitionAt i).layout.length)
@@ -33,8 +33,11 @@ public def targets (ctx : Calling.Context program k)
 
 public def parameters (ctx : Calling.Context program k)
     (i : Fin (Machine.signatures program.table source).length) (b : Fin (program.definitionAt i).layout.length) :
-    Except Diagnostic (Vector (Option Place) ((program.definitionAt i).layout.get b)) :=
-  targets ctx i b 0 _ .current
+    Except Diagnostic (Vector (Option Place) ((program.definitionAt i).layout.get b)) := do
+  let assigned ← targets ctx i b 0 _ .current
+  if let some j := ctx.snapshots[i][b.val]?.bind (·.input) then
+    return Vector.ofFn fun p => if p.val == j then none else assigned[p]
+  return assigned
 
 public def copies {m n : Nat} (ctx : Calling.Context program k)
     (i : Fin (Machine.signatures program.table source).length) (b : Fin (program.definitionAt i).layout.length)

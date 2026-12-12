@@ -2,7 +2,8 @@
 
 Oria constructs typed, first-order object programs in Lean and compiles them to Minecraft
 datapacks. Lean modules, namespaces, and Lake packages organize the source. Named object
-calls retain function boundaries in the generated program.
+calls give the compiler explicit function boundaries. It can inline small synchronous
+leaves while retaining externally registered paths.
 
 The supported toolchain is recorded in [lean-toolchain](../lean-toolchain), and the server
 in [minecraft-26.3.lock.json](../minecraft-26.3.lock.json). The current target is
@@ -63,12 +64,13 @@ ordered load/tick callbacks, persistent roots, and maintenance collectors.
 3. Prepare the shared representation table and persistent-copy metadata.
 4. Generate the ordinary Prog GC library when a collector is registered.
 5. Check dependency closure, lower Tree to Cont, simplify scalars, and propagate owned-document memory facts.
-6. Lower to Machine, simplify control flow, and eliminate dead code using whole-program demand.
-7. Recompute demand, allocate locations, and lower Machine to DP121. Task registrations use
+6. Inline eligible Cont leaves, lower to Machine, simplify control flow, and eliminate dead code using whole-program demand.
+7. Recompute demand, allocate locations, plan short-lived snapshots, and lower Machine to DP121. Task registrations use
    actual suspension summaries to select resumable calls and explicit continuation frames;
    physical command-region bounds determine budget guards.
 8. Share identical private definitions, linearize uniquely referenced tail successors,
-   fold identical resulting bodies, check target call closure, and assemble the artifact.
+   fold identical resulting bodies, install task metering, prune unreachable private code,
+   check target call closure, and assemble the artifact.
 
 Public paths and callback order belong to the specification; internal references belong
 to the collected program. Repeated registrations preserve invocation order while sharing
@@ -133,8 +135,9 @@ requirements. Command-family contracts are collected in the
 [standard-library guide](standard-commands.md).
 
 [Oria.Nbt](../Oria/Nbt.lean) provides host NBT, SNBT output, typed codecs, construction syntax,
-and paths. Runtime `Nbt.Data` values are immutable arena-backed snapshots that can cross
-function and ADT boundaries and be explicitly persisted. Native copying preserves tags and
+and paths. Runtime `Nbt.Data` values are immutable snapshots that can cross function and
+ADT boundaries and be explicitly persisted. A single native consumer can use the validated
+copy in the draft directly. Longer-lived values use the arena. Native copying preserves tags and
 values; entering I32 computation is an explicit operation. See [NBT](nbt.md).
 
 ## Execution and validation contracts

@@ -11,7 +11,7 @@ name = "OriaDocs"
 scope = "leanprover"
 name = "doc-gen4"
 git = "https://github.com/leanprover/doc-gen4.git"
-rev = "v4.31.0-rc2"
+rev = "v4.36.0-rc2"
 
 [[require]]
 name = "oria"

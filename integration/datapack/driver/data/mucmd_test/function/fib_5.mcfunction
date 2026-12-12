@@ -46,7 +46,7 @@ execute unless score #continued acceptance.oria matches 9 run scoreboard players
 
 scoreboard players operation #before oria.test = #loads acceptance.oria
 scoreboard players add #before oria.test 1
-function acceptance:__oria/load
+function acceptance:zz_oria/load
 execute unless score #order acceptance.oria matches 12 run scoreboard players set #ok oria.test 0
 execute unless score #loads acceptance.oria = #before oria.test run scoreboard players set #ok oria.test 0
 kill @e[type=minecraft:marker,tag=oria_test_subject]

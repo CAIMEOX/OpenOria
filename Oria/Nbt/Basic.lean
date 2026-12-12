@@ -1,6 +1,6 @@
 module
 
-public import Init.Data.Float32
+public import Init.Data.Float.Float32
 public import Init.Data.SInt
 
 namespace Oria.Nbt
@@ -64,6 +64,17 @@ namespace Values
 
 end Values
 
+/-- UTF-16 source interval. The upper end is exclusive and negative indices are native. -/
+public inductive Slice (i : Type) where
+  | all
+  | from (start : i)
+  | between (start stop : i)
+
+@[expose] public def Slice.map {i j} (f : i → j) : Slice i → Slice j
+  | .all => .all
+  | .from x => .from (f x)
+  | .between x y => .between (f x) (f y)
+
 public inductive PathSegment (i : Type := Int) (p : Type := Empty) where
   | key : Key → PathSegment i p
   | index : i → PathSegment i p
@@ -71,12 +82,17 @@ public inductive PathSegment (i : Type := Int) (p : Type := Empty) where
   | matching : p → PathSegment i p
   deriving BEq, DecidableEq, Repr
 
-/-- Change dynamic indices while retaining the native selection structure. -/
-@[expose] public def PathSegment.map {i j p : Type} (f : i → j) : PathSegment i p → PathSegment j p
+/-- Change index and filter payloads while preserving the native path operator. -/
+@[expose] public def PathSegment.bimap {i j p q : Type} (f : i → j) (g : p → q) :
+    PathSegment i p → PathSegment j q
   | .key k => .key k
   | .index ix => .index (f ix)
   | .all => .all
-  | .matching pattern => .matching pattern
+  | .matching pattern => .matching (g pattern)
+
+/-- Change dynamic indices while retaining the native selection structure. -/
+@[expose] public def PathSegment.map {i j p : Type} (f : i → j) (s : PathSegment i p) : PathSegment j p :=
+  s.bimap f id
 
 @[simp] public theorem PathSegment.map_id {i p : Type} (s : PathSegment i p) :
     s.map id = s := by cases s <;> rfl
@@ -97,6 +113,19 @@ namespace Path
 
 variable {i j p : Type}
 
+/-- A field/index path selects at most one value from one native root. -/
+@[expose] public def Singular (path : Path i p) : Prop :=
+  ∀ segment ∈ path.head :: path.tail, match segment with
+    | .key _ | .index _ => True
+    | .all | .matching _ => False
+
+public instance (path : Path i p) : Decidable path.Singular := by
+  let _ : DecidablePred (fun segment : PathSegment i p => match segment with
+      | .key _ | .index _ => True
+      | .all | .matching _ => False) := fun segment => by cases segment <;> infer_instance
+  unfold Singular
+  infer_instance
+
 @[expose] public def key (key : String) : Path i p := ⟨.key ⟨key⟩, []⟩
 
 @[expose] public def child (path : Path i p) (segment : PathSegment i p) : Path i p :=
@@ -110,12 +139,31 @@ Native writes may create missing fields. -/
 @[expose] public def «at» (path : Path i p) (index : i) : Path i p :=
   path.child (.index index)
 
+/-- Selecting one field from a root is singular for any key. -/
+@[simp] public theorem singular_key (name : String) :
+    (key (i := i) (p := p) name).Singular := by
+  simp [Singular, key]
+
+/-- Selecting a field preserves singularity of the preceding path. -/
+@[simp] public theorem singular_field (path : Path i p) (name : String) :
+    (path.field name).Singular ↔ path.Singular := by
+  simp [Singular, field, child, or_imp, forall_and]
+
+/-- Selecting one index preserves singularity for any static or runtime index. -/
+@[simp] public theorem singular_at (path : Path i p) (index : i) :
+    (path.at index).Singular ↔ path.Singular := by
+  simp [Singular, «at», child, or_imp, forall_and]
+
 /-- Select all elements with `[]`; subsequent segments apply to each selected element. -/
 @[expose] public def all (path : Path i p) : Path i p := path.child .all
 
 /-- Select list elements matching a compound pattern; suffixes visit each match. -/
 @[expose] public def matching (path : Path i p) (pattern : p) : Path i p :=
   path.child (.matching pattern)
+
+/-- Transform both kinds of path payload in one traversal. -/
+@[expose] public def bimap {q : Type} (f : i → j) (g : p → q) (path : Path i p) : Path j q :=
+  ⟨path.head.bimap f g, path.tail.map (·.bimap f g)⟩
 
 /-- Change only index values; key spelling and path structure remain unchanged. -/
 @[expose] public def map (f : i → j) (path : Path i p) : Path j p :=

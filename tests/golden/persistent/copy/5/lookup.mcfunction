@@ -5,6 +5,6 @@ execute if score #promote_found memory.oria matches 1 run execute unless score #
 execute if score #promote_found memory.oria matches 1 run return 0
 $data modify storage memory:runtime "memory_object" set from storage memory:runtime "arena"[$(p0)]
 execute store result score #promote_tag memory.oria run data get storage memory:runtime "memory_object"."tag"
-execute if score #promote_tag memory.oria matches 1 run return run function memory:__oria/persistent/copy/5/0
+execute if score #promote_tag memory.oria matches 1 run return run function memory:zz_oria/persistent/copy/5/0
 scoreboard players set #panic memory.oria 1
 return fail

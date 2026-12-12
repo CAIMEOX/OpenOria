@@ -63,6 +63,23 @@ private def bindThenAddExplicit (x : Val Int32) : Prog .pure Int32 :=
   Prog.bind (Prog.pure x) fun y =>
     Prog.pure (y + 1)
 
+-- Handling Failure clears a known effect bit while the target requirements are symbolic.
+example (target : DataTarget) (value : Val Nbt.Data) : Prog (Std.Data.grade target).handled Bool := do
+  let ok ← (Std.Data.write target (.key "value") value).isSuccess
+  return ok
+
+-- Conversely, joining known requirement bits must preserve a symbolic effect row.
+example (eff : EffRow) (choose : Val Bool)
+    (left : Prog ⟨Req.executor, eff⟩ Unit) (right : Prog ⟨Req.dimension, 0⟩ Unit) :
+    Prog ⟨Req.executor ||| Req.dimension, eff⟩ Unit := do
+  if choose then left else right
+
+private opaque gradeAtZero (f : ReqRow → Grade) : Grade := f Req.none
+
+-- Simplifying under a binder also opens a symbolic row inside a closed grade.
+example (p : Prog (gradeAtZero fun r => (Grade.mk r (Eff.world ||| Eff.failure)).handled) Unit) :
+    Prog (gradeAtZero fun r => ⟨r, Eff.world⟩) Unit := do p
+
 @[mcfunction]
 private def hostLet (x : Val Int32) : Prog .pure Int32 :=
   do

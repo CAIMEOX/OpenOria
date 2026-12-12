@@ -5,6 +5,7 @@ public import Oria.Compiler.Analysis.Suspension
 public import Oria.Compiler.Lower.DP121.Metering
 import Oria.Compiler.Lower.DP121.Arithmetic
 import Oria.Compiler.Lower.DP121.Phase
+import Oria.Runtime.Tasks
 import Oria.Nbt.Syntax
 
 namespace Oria.Lower.DP121.Task
@@ -72,38 +73,47 @@ private structure Context (p : Machine.Program s) (k : Nat) where
   returns : Vector ReturnRoute (Machine.signatures p.table s).length
   ref : NameRef
   emit : Emitter p
+  wake : Option (FunctionRef .plain)
 
 private def score (c : Context p k) (name : Oria.Command.SyntaxToken) (h : OrdinaryName name := by decide) : Score :=
   ⟨.ofToken name h, c.physical.config.objective⟩
 
 private def location (c : Context p k) (key : String) : StoragePath :=
-  ⟨c.physical.storage, .key key⟩
+  c.physical.workspace.field key
 
 private def frame (c : Context p k) (key : String) : StoragePath :=
-  ⟨c.physical.storage, ⟨.key ⟨"stack"⟩, [.index (-1), .key ⟨key⟩]⟩⟩
+  Stack.frame c.physical.workspace (-1) key
+
+private def pointName (x : Point p) (role : String) : String :=
+  s!"{role}/{x.member.val}/{x.block.val}/{x.offset}"
 
 private def pointRef (ref : NameRef) (x : Point p) (role : String) :=
-  ref s!"{role}/{x.member.val}/{x.block.val}/{x.offset}"
+  ref (pointName x role)
 
 private def returnName (member : Nat) := s!"return/{member}"
 
 /- Zero denotes top-level completion; positive labels belong to actual call sites.
 Self-tail backedges reuse the activation and its existing return destination. -/
-private def planReturns (ref : NameRef) (sites : Array (Site p × Nat)) (roots : List (Member p)) :
-    Except Diagnostic (Vector ReturnRoute (Machine.signatures p.table s).length) := do
-  let mut arms : Vector (List Label) _ := Vector.replicate (Machine.signatures p.table s).length []
+private def planReturns (sites : Array (Site p × Nat)) (roots : List (Member p)) :
+    Vector (List (Nat × String)) (Machine.signatures p.table s).length := Id.run do
+  let mut arms := Vector.replicate (Machine.signatures p.table s).length []
   for i in roots do
     let canFail := s.members[Machine.memberPosition p.table s i].signature.grade.canFail
-    arms := arms.set i [(0, ← ref (if canFail then "finish" else "completed"))]
+    arms := arms.set i [(0, if canFail then "finish" else "completed")]
   for (site, n) in sites do
     if let .landing i := site.kind then
-      let label := (n + 1, ← pointRef ref site.point "landing")
-      arms := arms.set i (label :: arms[i])
+      arms := arms.set i ((n + 1, pointName site.point "landing") :: arms[i])
+  return arms
+
+private def resolveReturns (ref : NameRef) (arms : Vector (List (Nat × String))
+    (Machine.signatures p.table s).length) :
+    Except Diagnostic (Vector ReturnRoute (Machine.signatures p.table s).length) :=
   Vector.ofFnM fun i => do
     match arms[i] with
     | [] => return ⟨← ref "invalid", []⟩
-    | [(_, target)] => return ⟨target, []⟩
-    | choices => return ⟨← ref (returnName i.val), choices⟩
+    | [(_, target)] => return ⟨← ref target, []⟩
+    | choices => return ⟨← ref (returnName i.val), ← choices.mapM fun (pc, name) => do
+        pure (pc, ← ref name)⟩
 
 private def id (c : Context p k) (x : Point p) : Except Diagnostic Nat := do
   let some n := c.ids.get? x.key | throw (.invalidTask "missing continuation")
@@ -141,19 +151,42 @@ private def restore (c : Context p k) (regs : List Score) : List (Command .plain
   regs.zipIdx.map (fun (r, i) => Stack.move ⟨.score r, .loc (.storage { frame c "registers" with
     path := (frame c "registers").path.at i })⟩)
 
-private def stop (c : Context p k) (status : Int32) : List (Command .plain) :=
-  [Command.scoreboard (.set (score c "#task.status") status),
-    .scoreboard (.set (score c "#task.phase") 0)] ++
-    Heap.finish ⟨c.physical.storage, c.physical.config.objective⟩ ++ Stack.finish c.physical.storage ++
+public def clearWorkspace (workspace : Workspace) (objective : Oria.Command.Objective) :
+    List (Command .plain) :=
+  Heap.finish ⟨workspace, objective⟩ ++ Stack.finish workspace ++
     (["results", "cursor", "memory_arg", "memory_object", "memory_draft", "memory_value",
-      "memo", "memo_entry", "promotion", "promote_frame"].map fun key => Command.data (.remove (location c key))) ++
-    [Phase.leave c.physical.config.objective, .returnValue 0]
+      "memo", "memo_entry", "promotion", "promote_frame"].map fun key => Command.data (.remove (workspace.field key)))
+
+/-- Reset a direct task before installing the next pack's entry points. -/
+public def resetDirect (workspace : Workspace) (objective : Oria.Command.Objective) : List (Command .plain) :=
+  let zero (name : Oria.Command.SyntaxToken) (h : OrdinaryName name := by decide) : Command .plain :=
+    .scoreboard (.set ⟨.ofToken name h, objective⟩ 0)
+  clearWorkspace workspace objective ++ [.data (.remove (workspace.field "memory_next")),
+    .data (.remove (workspace.field "macro")), zero "#task.status", zero "#task.owner",
+    zero "#task.slices", zero "#task.parks", zero "#task.phase"]
+
+private def stop (c : Context p k) (status : Runtime.Tasks.Status) : List (Command .plain) :=
+  [Command.scoreboard (.set (score c "#task.status") status.code)] ++
+    (if c.wake.isSome then [.scoreboard (.set (score c "#task.phase") 0)] ++
+      clearWorkspace c.physical.workspace c.physical.config.objective ++
+      [Phase.leave c.physical.config.objective] else []) ++ [.returnValue 0]
+
+private def parkAt (c : Context p k) (pc : Int32) (count : Bool := true) : List (Command .plain) :=
+  match c.wake with
+  | some wake => [
+      .scoreboard (.set (score c "#task.pc") pc),
+      .scoreboard (.set (score c "#task.phase") 1)] ++
+      (if count then [.scoreboard (.add (score c "#task.parks") 1 (by decide))] else []) ++ [
+      Phase.leave c.physical.config.objective, .schedule wake, .returnValue 0]
+  | none => [
+      .data (.setValue (location c "pc") (.int pc)),
+      .scoreboard (.set (score c "#task.status") Runtime.Tasks.Status.active.code), .returnValue 0]
 
 private def orderedRouter (c : Context p k) (name : String)
     (entries : List (Nat × FunctionRef .plain)) : Except Diagnostic (List PackedFunction) := do
   let target ← c.ref name
   match entries with
-  | [] => return [definition target (stop c 3)]
+  | [] => return [definition target (stop c .failed)]
   | [(n, f)] => return [definition target [
       .when .positive (.matches (score c "#task.pc") (.exact (Int32.ofNat n))) (.returnRun (.function f)),
       .returnRun (.function (← c.ref "invalid"))]]
@@ -199,7 +232,7 @@ private def exit {n : Nat} (c : Context p k) (x : Point p) :
         writes.map Stack.move
       let selectPC := if route.arms.isEmpty then [] else
         [Stack.move ⟨.score (score c "#task.pc"), .loc (.storage (frame c "return"))⟩]
-      return ⟨publish ++ selectPC ++ Stack.pop c.physical.storage ++ [.returnRun (.function route.target)], []⟩
+      return ⟨publish ++ selectPC ++ Stack.pop c.physical.workspace ++ [.returnRun (.function route.target)], []⟩
   | .jump e => return ⟨← edge c x e, []⟩
   | .branch cond yes no => do
       let condition ← cond.traverse (Values.operand c.physical x.member x.block .current)
@@ -262,7 +295,7 @@ private def emit {n : Nat} (c : Context p k) (x : Point p) :
         Stack.move ⟨target, .loc (.storage { location c "results" with
           path := (location c "results").path.at i })⟩
       let landed := restore c regs ++ imports ++ [.returnRun (.function (← pointRef c.ref y "body"))]
-      let push := Stack.push c.physical.storage ⟨child.slots, 0, 0⟩ (c.returns[f.index].tag nextId)
+      let push := Stack.push c.physical.workspace ⟨child.slots, 0, 0⟩ (c.returns[f.index].tag nextId)
       let commands := (if regs.isEmpty then [] else save c regs) ++ [push] ++ stack.map Stack.move ++ inputs ++
         [.returnRun (.function goto)]
       return ⟨commands, [definition landing landed]⟩
@@ -271,40 +304,50 @@ private def emit {n : Nat} (c : Context p k) (x : Point p) :
       let rest ← emit c { x with offset := x.offset + 1 } next
       return ⟨op.commands ++ rest.commands, op.helpers ++ rest.helpers⟩
 
-public structure Generated where
-  functions : List PackedFunction
-  starts : Std.HashMap Nat (FunctionRef .plain)
-  load : List (Command .plain)
-  metering : Metering
+/-- Continuation identities and callee return destinations shared by every slot. -/
+public structure Plan (p : Machine.Program s) where
+  private known : Vector Bool (Machine.signatures p.table s).length
+  private roots : List (Member p)
+  private sites : Array (Site p × Nat)
+  private ids : Std.HashMap (Nat × Nat × Nat) Nat
+  private returns : Vector (List (Nat × String)) (Machine.signatures p.table s).length
 
-/-- Compile one controlled server task workspace. Coroutine frames retain call continuations;
-only register words live at a parked boundary are copied, and the arena stays resident. -/
-public def generate (physical : Calling.Context p k) (known : Vector Bool (Machine.signatures p.table s).length)
-    (emitOp : Emitter p) (sync : List PackedFunction) (roots : List (Member p))
-    (owners : Std.HashMap String Lean.Name := {}) : Except Diagnostic Generated := do
+public def prepare (known : Vector Bool (Machine.signatures p.table s).length)
+    (roots : List (Member p)) (reachable : Nat → Bool := fun _ => true) : Except Diagnostic (Plan p) := do
   let all := ((List.finRange (Machine.signatures p.table s).length).flatMap fun i =>
-    if known[i] then (List.finRange (p.definitionAt i).layout.length).flatMap fun b =>
+    if known[i] && reachable i.val then (List.finRange (p.definitionAt i).layout.length).flatMap fun b =>
       sites known i b 0 (some (.block (b == (p.definitionAt i).entry.index))) ((p.definitionAt i).blocks.get b)
     else []).toArray
   let numbered := all.zipIdx
   let ids := Std.HashMap.ofList (numbered.toList.map (fun (site, i) => (site.point.key, i + 1)))
-  let name : NameRef := fun suffix => physical.config.function ("__oria/task/" ++ suffix)
-  let roots := roots.eraseDups
-  let resumable := roots.filter fun i => known[i]
   if all.size + known.size > 2147483647 then throw (.invalidTask "task label exceeds I32")
-  let c : Context p k := ⟨physical, known, ids, ← planReturns name numbered resumable, name, emitOp⟩
-  let mut functions := sync
-  let mut labels := owners
+  return ⟨known, roots, numbered, ids, planReturns numbered (roots.filter fun i => known[i])⟩
+
+public structure Generated where
+  functions : List PackedFunction
+  starts : Std.HashMap Nat (FunctionRef .plain)
+  dispatch : FunctionRef .plain
+  regions : Array TaskBoundary
+  owners : Std.HashMap String Lean.Name
+
+/-- Emit one fixed workspace. The direct callback owns its wakeup and phase.
+In a pool, a slice reports its outcome to the caller through the working status. -/
+public def generate (physical : Calling.Context p k) (plan : Plan p) (emitOp : Emitter p)
+    (wake : Option (FunctionRef .plain)) : Except Diagnostic Generated := do
+  let name := physical.config.function
+  let known := plan.known
+  let c : Context p k := ⟨physical, known, plan.ids, ← resolveReturns (p := p) name plan.returns, name, emitOp, wake⟩
+  let mut functions := []
+  let mut labels := ({} : Std.HashMap String Lean.Name)
   let owner (i : Member p) := s.members[Machine.memberPosition p.table s i].source
   let mut regions := #[]
   let mut resumed : List (Nat × FunctionRef .plain) := []
-  let wake ← c.ref "resume"
   let invalid ← c.ref "invalid"
   let completed ← c.ref "completed"
   let failed ← c.ref "failed"
-  functions := functions ++ [definition invalid (stop c 3), definition completed (stop c 2),
-    definition failed (stop c 3), definition (← c.ref "cancel") (stop c 5)]
-  for site in all do
+  functions := [definition invalid (stop c .failed), definition completed (stop c .completed),
+    definition failed (stop c .failed)]
+  for (site, _) in plan.sites do
     let x := site.point
     let emitted ← emit c x site.body
     let entry ← pointRef c.ref x "body"
@@ -320,18 +363,14 @@ public def generate (physical : Calling.Context p k) (known : Vector Bool (Machi
     let cursor := score c "#heap_count"
     functions := functions ++ [
       definition park (save c regs ++ [
-        Stack.move ⟨.storage (location c "cursor"), .loc (.score cursor)⟩,
-        .scoreboard (.set (score c "#task.pc") (Int32.ofNat n)),
-        .scoreboard (.set (score c "#task.phase") 1),
-        .scoreboard (.add (score c "#task.parks") 1 (by decide)),
-        Phase.leave physical.config.objective, .schedule wake, .returnValue 0]),
-      definition restoreFn (restore c regs ++ [
-        Stack.move ⟨.score cursor, .loc (.storage (location c "cursor"))⟩,
-        .returnRun (.function entry)])]
-    regions := regions.push (entry, park)
+        Stack.move ⟨.storage (location c "cursor"), .loc (.score cursor)⟩] ++ parkAt c (Int32.ofNat n)),
+      definition restoreFn (restore c regs ++ (if wake.isSome then [
+        Stack.move ⟨.score cursor, .loc (.storage (location c "cursor"))⟩] else []) ++
+        [.returnRun (.function entry)])]
+    regions := regions.push ⟨entry, park, x.member.val⟩
     resumed := resumed ++ [(n, restoreFn)]
   let pc := score c "#task.pc"
-  if resumable.any (fun i => s.members[Machine.memberPosition p.table s i].signature.grade.canFail) then
+  if plan.roots.any (fun i => known[i] && s.members[Machine.memberPosition p.table s i].signature.grade.canFail) then
     let flag := score c "#task.result"
     functions := definition (← c.ref "finish") [
       Stack.move ⟨.score flag, .loc (.storage {location c "results" with path := (location c "results").path.at 0})⟩,
@@ -348,19 +387,19 @@ public def generate (physical : Calling.Context p k) (known : Vector Bool (Machi
         functions := functions ++ (← router c (returnName i.val) route.arms)
   let dispatch ← c.ref "dispatch"
   let mut starts : Std.HashMap Nat (FunctionRef .plain) := {}
-  for root in roots do
+  for root in plan.roots do
     let start ← c.ref s!"start/{root.val}"
     let initial ← c.ref s!"initial/{root.val}"
-    let plan := physical.plan.functions.get root
+    let allocation := physical.plan.functions.get root
     let arena := physical.resources[root].arena
-    let heap : Heap.Config := ⟨physical.storage, physical.config.objective⟩
-    let n := all.size + root.val + 1
+    let heap : Heap.Config := ⟨physical.workspace, physical.config.objective⟩
+    let n := plan.sites.size + root.val + 1
     let execute ← if known[root] then do
       let first := (p.definitionAt root).entry.index
       pure [Command.returnRun (.function (← pointRef c.ref ⟨root, first, 0⟩ "body"))]
       else do
         let outputs ← if s.members[Machine.memberPosition p.table s root].signature.grade.canFail then do
-          let some (some result) := plan.returns.toArray[0]? | throw (.invalidTask "missing task failure exit")
+          let some (some result) := allocation.returns.toArray[0]? | throw (.invalidTask "missing task failure exit")
           pure [⟨Place.score (score c "#task.result"), .loc (Calling.resultPlace physical .current result)⟩]
           else pure []
         pure ([Command.scoreboard (.set (score c "#task.result") 1)] ++
@@ -368,28 +407,63 @@ public def generate (physical : Calling.Context p k) (known : Vector Bool (Machi
           [.when .negative (.matches (score c "#task.result") (.exact 1)) (.returnRun (.function failed)),
             .returnRun (.function completed)])
     let park ← c.ref s!"initial-park/{root.val}"
+    let initialWorkspace := (if arena then Heap.begin heap else []) ++ Stack.begin physical.workspace ++
+      [Stack.push physical.workspace ⟨if known[root] then allocation.slots else 0, 0, 0⟩ (c.returns[root].tag 0),
+        .data (.setValue (location c "cursor") (.int 0))]
+    let startBody : List (Command .plain) := match wake with
+      | some resume => [Phase.guard physical.config.objective,
+          .when .positive (.matches (score c "#task.phase") (.atLeast 1)) .returnFail,
+          Phase.set physical.config.objective .entry,
+          .scoreboard (.set (score c "#task.status") Runtime.Tasks.Status.active.code),
+          .scoreboard (.set (score c "#task.parks") 0),
+          .scoreboard (.set (score c "#task.owner") (Int32.ofNat root.val)),
+          .scoreboard (.set (score c "#task.slices") 0), .scoreboard (.set (score c "#task.phase") 1),
+          .scoreboard (.set pc (Int32.ofNat n))] ++ initialWorkspace ++
+          [Phase.leave physical.config.objective, .schedule resume, .returnValue 0]
+      | none => initialWorkspace ++ [.data (.setValue (location c "pc") (.int (Int32.ofNat n))), .returnValue 0]
     functions := functions ++ [definition initial execute,
-      definition park [.scoreboard (.set pc (Int32.ofNat n)), .scoreboard (.set (score c "#task.phase") 1),
-        Phase.leave physical.config.objective, .schedule wake, .returnValue 0],
-      definition start ([Phase.guard physical.config.objective,
-        .when .positive (.matches (score c "#task.phase") (.atLeast 1)) .returnFail,
-        Phase.set physical.config.objective .entry,
-        .scoreboard (.set (score c "#task.status") 1), .scoreboard (.set (score c "#task.parks") 0),
-        .scoreboard (.set (score c "#task.owner") (Int32.ofNat root.val)),
-        .scoreboard (.set (score c "#task.slices") 0), .scoreboard (.set (score c "#task.phase") 1),
-        .scoreboard (.set pc (Int32.ofNat n))] ++ (if arena then Heap.begin heap else []) ++
-        Stack.begin physical.storage ++ [Stack.push physical.storage ⟨if known[root] then plan.slots else 0, 0, 0⟩ (c.returns[root].tag 0),
-          .data (.setValue (location c "cursor") (.int 0)),
-          Phase.leave physical.config.objective, .schedule wake, .returnValue 0])]
+      definition park (parkAt c (Int32.ofNat n) false), definition start startBody]
     labels := ((labels.insert initial.id.render (owner root)).insert park.id.render (owner root)).insert start.id.render (owner root)
-    regions := regions.push (initial, park)
+    regions := regions.push ⟨initial, park, root.val⟩
     resumed := resumed ++ [(n, initial)]
     starts := starts.insert root.val start
   functions := functions ++ (← router c "dispatch" resumed)
-  let exhausted ← c.ref "budget-error"
-  functions := definition exhausted (stop c 4) :: functions
-  return ⟨functions, starts, (stop c 0).dropLast.dropLast,
-    ⟨regions, wake, dispatch, exhausted, physical.storage, physical.config.objective,
-      physical.config.sliceBudget, labels⟩⟩
+  return ⟨functions, starts, dispatch, regions, labels⟩
+
+public structure Entry where
+  start : FunctionRef .plain
+  cancel : FunctionRef .plain
+
+public structure Direct where
+  functions : List PackedFunction
+  entries : Std.HashMap Nat Entry
+  load : List (Command .plain)
+  metering : Metering
+
+/-- One slot uses the direct callback and the original diagnostic score holders. -/
+public def direct (config : Config) (workspace : Workspace) (body : Generated) : Except Diagnostic Direct := do
+  let score (name : Oria.Command.SyntaxToken) (h : OrdinaryName name := by decide) : Score :=
+    ⟨.ofToken name h, config.objective⟩
+  let active := score "#task.phase"
+  let owner := score "#task.owner"
+  let status := score "#task.status"
+  let terminal (value : Runtime.Tasks.Status) : List (Command .plain) :=
+    [.scoreboard (.set status value.code), .scoreboard (.set active 0)] ++ clearWorkspace workspace config.objective
+  let finish (value : Runtime.Tasks.Status) := terminal value ++ [Phase.leave config.objective, .returnValue 0]
+  let cancel ← config.function "cancel"
+  let exhausted ← config.function "budget-error"
+  let wake ← config.function "resume"
+  let mut functions := definition exhausted (finish .budgetError) :: definition cancel (finish .cancelled) :: body.functions
+  let mut entries := {}
+  for (member, start) in body.starts.toList do
+    let checked ← config.function s!"cancel/{member}"
+    functions := definition checked [
+      Phase.guard config.objective, .when .negative (.matches active (.atLeast 1)) .returnFail,
+      .when .negative (.matches owner (.exact (Int32.ofNat member))) .returnFail,
+      Phase.set config.objective .entry, .returnRun (.function cancel)] :: functions
+    entries := entries.insert member ⟨start, checked⟩
+  let load := resetDirect workspace config.objective
+  return ⟨functions, entries, load, ⟨body.regions, wake, body.dispatch, exhausted, workspace,
+    config.objective, config.sliceBudget, body.owners⟩⟩
 
 end Oria.Lower.DP121.Task

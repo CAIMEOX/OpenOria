@@ -251,7 +251,7 @@ private def copyGraph {source : Oria.Program.ClosedProgram} {k : Nat}
             else if let some (some (.reg r)) := (bases.get f.index |>.blocks.get entry).assignment.homes.toArray[dst]? then
               result := ⟨word, [.abi r.val], 4⟩ :: result
         return (result, hs)
-      match op with
+      match (dependent := true) op with
       | .binary .add l r | .binary .mul l r | .binary .min l r | .binary .max l r => return arithmetic 0 l [r]
       | .binary .sub l _ => return arithmetic 0 l []
       | .divRem _ l _ => return arithmetic 1 l []

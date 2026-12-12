@@ -83,6 +83,7 @@ wrapper that would reset that storage.
 | `objective` | Optional compiler scoreboard objective |
 | `registerBudget` | Total allocation budget, default 128, minimum 6 |
 | `sliceBudget` | Cooperative task command quota per callback, default 20000 |
+| `taskSlots` | Maximum number of live task definitions, default 1 and minimum 1 |
 
 The budget includes four scratch and two return registers. Budget 6 places ordinary values
 on the stack; 256 provides a larger allocation pool.
@@ -113,8 +114,9 @@ Ordering relative to other datapacks follows Minecraft's tag execution.
 
 `task "work" work.ref` registers a zero-argument Unit computation under server context.
 Calling the public function submits it for the next game tick. The datapack has one active
-task slot; a busy submission returns native failure. `function <namespace>:work/cancel`
-releases that entry's active task and its workspace.
+task slot by default. `taskSlots` allows distinct definitions to run concurrently.
+Submitting a live definition or submitting to a full pool returns native failure.
+`function <namespace>:work/cancel` releases that definition's active task and workspace.
 
 `Task.checkpoint` permits budget-driven parking; `Task.yield` always schedules the
 continuation for the next game tick. Their effect is `Eff.suspend`. An ordinary entry or
@@ -165,8 +167,12 @@ initialization, reloads, compile-time indexing and cost.
 
 ## Resources and files
 
-Public paths use `PublicFunctionPath` and reserve `__oria` for generated functions.
-Internal function IDs are compiler-assigned; they are not a Minecraft access-control boundary.
+Public paths use `PublicFunctionPath` and reserve the top-level component `__oria`.
+The compiler places its helpers under `zz_oria/` in the pack's namespace. It adds
+leading `z` characters when needed so every public entry, task, cancellation path,
+and collector sorts before the helpers in `/function <namespace>:` completion.
+The generated load and tick tags point to the chosen directory. Reference public
+paths from other packs, since the private directory can change with the exports.
 
 The output includes public functions, internal blocks, macro helpers, `pack.mcmeta`, and
 load/tick tags when registered. The DP121 metadata has min/max format `[121, 0]`.

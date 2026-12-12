@@ -79,4 +79,4 @@ results, and checks arena/stack cleanup.
 and self-tail backedges.
 
 The source/object distinction corresponds to the separation of function calls and joins
-in [Lean LCNF](https://github.com/leanprover/lean4/tree/v4.31.0-rc2/src/Lean/Compiler/LCNF).
+in [Lean LCNF](https://github.com/leanprover/lean4/tree/v4.36.0-rc2/src/Lean/Compiler/LCNF).

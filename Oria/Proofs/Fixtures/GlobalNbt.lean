@@ -31,7 +31,7 @@ private def exercise (g other : Nbt.Global State) := show Prog _ Unit from do
   Nbt.copy g State.Nbt.values tmp State.Nbt.values
   let copied ← g.values[0]
   if copied != 41 then Prog.fail
-  let snapshot ← Nbt.numberAt old ⟨.index (.static 0), []⟩
+  let snapshot ← Nbt.numberAt (Nbt.asData old) ⟨.index (.static 0), []⟩
   if snapshot != 10 then Prog.fail
   Nbt.appendFrom g State.Nbt.values tmp (State.Nbt.values.at (0 : Val Int32))
   let len ← Nbt.length g State.Nbt.values
@@ -141,7 +141,8 @@ private def saved : Persistent.Root Nbt.Data := Persistent.Root.init do
 private def save := show Prog _ Unit from do
   state.count := 23
   let snapshot ← Nbt.snapshot state State.Nbt.count
-  let value ← Persistent.persist snapshot
+  let raw ← Nbt.forget (Nbt.asData snapshot)
+  let value ← Persistent.persist raw
   saved := value
   state.count := 24
 
@@ -159,5 +160,56 @@ public def managed : Datapack.Spec := Datapack.build {ns := "global_managed", re
   Datapack.entry "save" save.ref
   Datapack.entry "inspect" inspectSaved.ref
   Datapack.collector "gc"
+
+private structure Counter where
+  count : Int32
+  deriving Nbt.Repr
+
+private structure Message where
+  text : String
+  deriving Nbt.Repr
+
+@[root]
+private def counterRoot : Persistent.Root (Option (Nbt.Snapshot Counter)) := Persistent.Root.init do
+  let absent ← Oria.Option.none (A := Nbt.Snapshot Counter)
+  Persistent.persist absent
+
+@[root]
+private def messageRoot : Persistent.Root (Option (Nbt.Snapshot Message)) := Persistent.Root.init do
+  let absent ← Oria.Option.none (A := Nbt.Snapshot Message)
+  Persistent.persist absent
+
+private def publish {a : Type} [Nbt.Repr a] (root : Persistent.Root (Option (Nbt.Snapshot a))) (seed : a) :=
+    show Prog _ Unit from do
+  let ptr ← Nbt.alloc seed
+  let snap ← Nbt.snapshot ptr .root
+  let boxed ← Oria.Option.some snap
+  let retained ← Persistent.persist boxed
+  root := retained
+
+@[mcfunction] private def publishCounter := publish counterRoot ⟨71⟩
+@[mcfunction] private def publishMessage := publish messageRoot ⟨"ready"⟩
+
+@[mcfunction]
+private def inspectCounter := show Prog _ Unit from do
+  let boxed ← counterRoot
+  match boxed with
+  | .none => Prog.fail
+  | .some snap =>
+    let tmp ← Nbt.alloc (Counter.mk 0)
+    Nbt.set tmp .root (.snapshot snap)
+    let n ← tmp.count
+    if n != 71 then Prog.fail
+
+@[datapack]
+public def counterPack : Datapack.Spec := Datapack.build {ns := "snapshot_save"} do
+  Datapack.root "snapshot_save:value" counterRoot
+  Datapack.entry "publish" publishCounter.ref
+  Datapack.entry "inspect" inspectCounter.ref
+
+@[datapack]
+public def messagePack : Datapack.Spec := Datapack.build {ns := "snapshot_save"} do
+  Datapack.root "snapshot_save:value" messageRoot
+  Datapack.entry "publish" publishMessage.ref
 
 end Oria.Proofs.Fixtures.GlobalNbt

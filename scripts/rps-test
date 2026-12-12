@@ -33,7 +33,8 @@ elif [[ "$mode" == --language ]]; then
 elif [[ "$mode" == --tasks ]]; then
   lake build task-artifact-test
 elif [[ "$mode" == --merge-sort ]]; then
-  lake build oria-merge-sort typed-nbt-artifact-test
+  lake build oria-merge-sort typed-nbt-artifact-test +Oria.Proofs.Fixtures.Streams:datapack \
+    +Oria.Proofs.StdNbtArray:datapack +Oria.Proofs.Fixtures.SnapshotOptimization:datapack
 elif [[ "$mode" == --globals ]]; then
   lake build global-nbt-artifact-test
 elif [[ "$mode" == --scores ]]; then
@@ -46,6 +47,8 @@ mkdir -p "$run/packs" "$run/classes"
 cp -R integration/rps/driver "$run/packs/driver"
 if [[ "$mode" == --merge-sort ]]; then
   cp integration/rps/merge-sort.json "$run/packs/driver/data/rps_test/test_instance/game.json"
+elif [[ "$mode" == --tasks ]]; then
+  cp integration/rps/tasks.json "$run/packs/driver/data/rps_test/test_instance/game.json"
 fi
 mkdir -p "$run/packs/driver/data/mucmd_test/structure"
 cp integration/datapack/driver/data/mucmd_test/structure/fib_5.nbt \
@@ -58,16 +61,35 @@ elif [[ "$mode" == --language ]]; then
 elif [[ "$mode" == --tasks ]]; then
   .lake/build/bin/task-artifact-test "$run/packs/task"
   .lake/build/bin/task-artifact-test "$run/packs/task-stack" stack
+  .lake/build/bin/task-artifact-test "$run/packs/task-pool" pool
+  .lake/build/bin/task-artifact-test "$run/packs/task-pool-stack" pool-stack
+  .lake/build/bin/task-artifact-test "$run/packs/task-neighbor" neighbor
+  .lake/build/bin/task-artifact-test "$run/packs/task-pair" task-neighbor
+  .lake/build/bin/task-artifact-test "$run/task-pool-one" one-after-pool
+  .lake/build/bin/task-artifact-test "$run/task-pool-none" none-after-direct
+  .lake/build/bin/task-artifact-test "$run/task-pool-stack-none" none-after-pool
 elif [[ "$mode" == --merge-sort ]]; then
   .lake/build/bin/oria-merge-sort "$run/packs/merge-sort"
   .lake/build/bin/oria-merge-sort "$run/packs/merge-sort-stack" --stack
   .lake/build/bin/typed-nbt-artifact-test "$run/packs/typed-nbt"
   .lake/build/bin/typed-nbt-artifact-test "$run/packs/typed-nbt-stack" stack
+  stream_packs=".lake/build/datapacks/Oria.Proofs.Fixtures.Streams"
+  array_packs=".lake/build/datapacks/Oria.Proofs.StdNbtArray"
+  for variant in registers stack; do
+    cp -R "$stream_packs/Oria.Proofs.Fixtures.Streams.$variant" "$run/packs/streams-$variant"
+    cp -R "$array_packs/Oria.Proofs.StdNbtArray.$variant" "$run/packs/arrays-$variant"
+  done
+  snapshots=Oria.Proofs.Fixtures.SnapshotOptimization
+  for variant in registers allStack yielding; do
+    cp -R ".lake/build/datapacks/$snapshots/$snapshots.$variant" "$run/packs/snapshots-$variant"
+  done
 elif [[ "$mode" == --globals ]]; then
   .lake/build/bin/global-nbt-artifact-test "$run/packs/globals"
   .lake/build/bin/global-nbt-artifact-test "$run/packs/globals-stack" stack
   .lake/build/bin/global-nbt-artifact-test "$run/packs/globals-managed" managed
   .lake/build/bin/global-nbt-artifact-test "$run/packs/globals-relocated" relocated
+  .lake/build/bin/global-nbt-artifact-test "$run/packs/snapshot-counter" counter
+  .lake/build/bin/global-nbt-artifact-test "$run/snapshot-message" message
 elif [[ "$mode" == --scores ]]; then
   for budget in 128 8 6; do
     .lake/build/bin/score-table-artifact-test "$run/packs/scores-$budget" "$budget"
@@ -92,7 +114,7 @@ fi
   integration/rps/ExecutionAcceptance.java integration/rps/GenerationAcceptance.java \
   integration/rps/UtilityAcceptance.java integration/rps/AdminAcceptance.java \
   integration/rps/LanguageAcceptance.java integration/rps/StoreReceipts.java integration/rps/TaskAcceptance.java \
-  integration/rps/MergeSortAcceptance.java integration/rps/GlobalNbtAcceptance.java \
+  integration/rps/TaskPoolAcceptance.java integration/rps/MergeSortAcceptance.java integration/rps/GlobalNbtAcceptance.java \
   integration/rps/ScoreTableAcceptance.java
 echo "Command GameTest artifacts ($mode): $run"
 cd "$run"

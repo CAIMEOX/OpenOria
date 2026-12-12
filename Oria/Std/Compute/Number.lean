@@ -22,6 +22,10 @@ Ordinary Oria arithmetic retains its own semantics and compilation path.
 `Calculation.ofNumber` encodes closed resource expressions. `Calculation.ofInputs` returns
 host diagnostics for expressions whose constants are computed during construction.
 Requirements come from constructor summaries; named resources remain conservative.
+
+For expressions that reuse a computed value, [NumberProvider.Calc](##Oria.NumberProvider.Calc)
+builds ordered assignments and references at host construction time. The consumer chooses
+the storage locations and emits the assignments before evaluating the result.
 -/
 
 namespace Oria.Std.Command.Arg

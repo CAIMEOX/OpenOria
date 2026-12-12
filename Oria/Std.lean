@@ -1,6 +1,8 @@
 module
 
 public import Oria.Std.Command
+public import Oria.Std.Iteration
+public import Oria.Std.Stream
 public import Oria.Std.Nbt
 
 /-!
@@ -14,6 +16,8 @@ Minecraft executes it when a datapack function runs. The target is Minecraft
 
 | Task | Interface |
 | --- | --- |
+| Iterate a runtime range | [Iteration](##Oria.Std.Iteration) |
+| Fuse range and NBT array traversals | [Stream](##Oria.Std.Stream) |
 | Teleport an entity | [Teleport](##Oria.Std.Teleport) |
 | Spawn entities with optional NBT | [Summon](##Oria.Std.Summon) |
 | Kill selected entities | [Kill](##Oria.Std.Kill) |

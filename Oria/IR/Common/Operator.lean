@@ -9,6 +9,8 @@ namespace Oria.IR
 public inductive UnaryOp : ObjTy → ObjTy → Type where
   | neg : UnaryOp .i32 .i32
   | not : UnaryOp .bool .bool
+  /-- Erase a snapshot's schema witness while retaining its native pointer and outer tag. -/
+  | snapshotView {s : Nbt.Schema} : UnaryOp (.snapshot s) (.nbt (some s.tag))
 
 /--
 Strict typed binary operators shared by structured expressions and continuation IR. Both operands

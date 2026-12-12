@@ -34,6 +34,8 @@ private def formatExpr {a : ObjTy} : (context : Nat) → Expr a → Format
   | _, .bool true => "true"
   | _, .bool false => "false"
   | _, .i32 value => toString value
+  | context, .unary .snapshotView value =>
+      parenthesize (80 < context) (application "snapshot.view" [formatExpr 81 value])
   | context, .unary .neg (.i32 value) =>
       let operand :=
         if value < 0 then "(" ++ toString value ++ ")" else toString value
@@ -94,7 +96,7 @@ public def Prim.format {g : Grade} {a : ObjTy} : Prim g a → Format
   | .command request => request.formatWith Expr.format
   | .execute scope reference arguments =>
       let .named name := reference.key
-      scope.fragment.formatWith Expr.format ++ " run " ++ application name.toString (exprArgs arguments)
+      scope.formatWith Expr.format ++ " run " ++ application name.toString (exprArgs arguments)
   | .memory operation arguments => application operation.format (exprArgs arguments)
 
 private def formatConstructor {a : ObjTy} {fields : List ObjTy} : Constructor a fields → Format
@@ -141,7 +143,7 @@ mutual
     | .matchMany values rows =>
         "match " ++ group (joinSep (exprArgs values) commaLine) ++ " " ++
           block (joinSep (formatRowsRep rows) line)
-    | .scoped scope body => scope.fragment.formatWith Expr.format ++ " " ++ block (formatTreeRep body)
+    | .scoped scope body => scope.formatWith Expr.format ++ " " ++ block (formatTreeRep body)
     | .fix (sig := sig) name params body args =>
         "fix " ++ formatLocal name ++ "(" ++ group (joinSep (formatLocals params) commaLine) ++
           ") -> " ++ sig.result.format ++ " " ++ block (formatTreeRep body) ++ line ++

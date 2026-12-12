@@ -23,7 +23,7 @@ public def project {k : Nat} (config : Config) (bank : Layout k) (path : String)
     (value : Transfer.Source Place) (fields : List (List Nbt.PathSegment × Place))
     (space : Space) : Except Diagnostic Emitted := do
   if fields.isEmpty then return ⟨[], []⟩
-  let heap : Heap.Config := ⟨← config.runtime, config.objective⟩
+  let heap : Heap.Config := ⟨← config.workspace, config.objective⟩
   let (loaded, pointer) := operand bank value
   let ref : FunctionRef (.macro Heap.addressSchema) := .ofId (← config.function path).id
   match space with
@@ -34,9 +34,9 @@ public def project {k : Nat} (config : Config) (bank : Layout k) (path : String)
       let memory ← config.memory
       let index := Persistent.Runtime.score memory "#read_index"
       let selected := Persistent.Runtime.score memory "#read_space"
-      let position : Fin Heap.addressSchema.fields.length := ⟨0, by simp [Heap.addressSchema]⟩
-      let p0 : StoragePath :=
-        ⟨memory.runtime, ⟨.key ⟨"memory_arg"⟩, [.key (Heap.addressSchema.parameterKey position)]⟩⟩
+      let position := Heap.addressPosition
+      let args := memory.workspace.field "memory_arg"
+      let p0 := { args with path := args.path.child (.key (Heap.addressSchema.parameterKey position)) }
       let (prepare, source) ← match space with
         | .persistent => pure (Persistent.Runtime.address memory pointer, Persistent.Runtime.source memory)
         | .either =>
@@ -53,17 +53,17 @@ public def project {k : Nat} (config : Config) (bank : Layout k) (path : String)
               Persistent.Runtime.source memory)
         | .ephemeral => throw (.unsupportedMachineLowering .anonymous)
       let lines := fields.flatMap fun (suffix, target) =>
-        let readAt (storage : ResourceId) (key : String) : Command (.macro Heap.addressSchema) :=
+        let readAt (path : StoragePath) : Command (.macro Heap.addressSchema) :=
           let source : DataPath (.macro Heap.addressSchema) :=
-            .index ⟨storage, .key key⟩ position suffix
+            .index path position suffix (numeric := Heap.addressFieldType _)
           match target with
           | .score target => .store .result (.score target) (.data (.get source))
           | .storage target => .data (.setFrom target source)
-        let p := readAt memory.storage "slots"
+        let p := readAt ⟨memory.storage, .key "slots"⟩
         match space with
         | .either => [
             FunctionLine.macro (.ofCommand
-              (.when .negative (.matches selected (.atLeast 1)) (readAt memory.runtime "arena")) (by
+              (.when .negative (.matches selected (.atLeast 1)) (readAt (memory.workspace.field "arena"))) (by
                 cases target <;>
                   simp [readAt, Command.parameterCount, DataCommand.parameterCount, DataPath.parameterCount])),
             .macro (.ofCommand (.when .positive (.matches selected (.atLeast 1)) p) (by

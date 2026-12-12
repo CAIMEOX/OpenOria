@@ -5,6 +5,7 @@ public import Oria.Command.Argument
 public import Oria.IR.DP121.CommandPlan
 public import Oria.IR.DP121.Storage
 public import Oria.IR.DP121.Score
+import Oria.Nbt.Syntax
 
 namespace Oria.Target.DP121
 
@@ -15,6 +16,11 @@ public structure Score where
   holder : ScoreHolder
   objective : Objective
   deriving BEq, DecidableEq, Repr
+
+/-- Integer number provider for this fixed score holder and objective. -/
+public def Score.intProvider (s : Score) : Nbt.Value .compound :=
+  nbt% {type: "minecraft:score",
+    target: {type: "minecraft:fixed", name: $(s.holder.text)}, score: $(s.objective.token.text)}
 
 public inductive Scoreboard where
   | objectiveAdd : Objective → Scoreboard
@@ -69,6 +75,7 @@ public instance {mode : Mode} : Coe StoragePath (DataPath mode) := ⟨DataPath.s
 /-- Typed storage operations share the command's macro scope. -/
 public inductive DataCommand (mode : Mode := .plain) where
   | setValue {tag : Nbt.Tag} : DataPath mode → Nbt.Value tag → DataCommand mode
+  | setFromScore : DataPath mode → Score → DataCommand mode
   | setFrom : DataPath mode → DataPath mode → DataCommand mode
   | appendValue {tag : Nbt.Tag} : DataPath mode → Nbt.Value tag → DataCommand mode
   | appendFrom : DataPath mode → DataPath mode → DataCommand mode
@@ -76,7 +83,7 @@ public inductive DataCommand (mode : Mode := .plain) where
   | get : DataPath mode → DataCommand mode
 
 @[expose] public def DataCommand.parameterCount {mode : Mode} : DataCommand mode → Nat
-  | .setValue p _ | .appendValue p _ | .remove p | .get p => p.parameterCount
+  | .setValue p _ | .setFromScore p _ | .appendValue p _ | .remove p | .get p => p.parameterCount
   | .setFrom p q | .appendFrom p q => p.parameterCount + q.parameterCount
 
 public inductive StoreKind where
@@ -158,7 +165,8 @@ public inductive Command : Mode → Type where
   | data {mode} : DataCommand mode → Command mode
   | invoke {mode : Mode} {sig : Command.Signature} : Invocation mode sig → Command mode
   | native {mode : Mode} : FragmentInvocation mode → Command mode
-  | execute {mode} : FragmentInvocation mode → FunctionRef .plain → Command mode
+  | execute {mode} : FragmentInvocation mode → FunctionRef .plain →
+      (condition : Option (FunctionRef .plain) := none) → Command mode
   | function {mode} : FunctionRef .plain → Command mode
   | schedule {mode} : FunctionRef .plain → Command mode
   | commandLimit {mode} : Command mode
@@ -175,7 +183,7 @@ namespace Command
 @[expose] public def parameterCount {mode : Mode} : Command mode → Nat
   | .scoreboard _ | .function _ | .schedule _ | .commandLimit | .functionWithStorage _ _ |
       .returnValue _ | .returnFail => 0
-  | .execute planned _ => planned.parameterCount
+  | .execute planned _ _ => planned.parameterCount
   | .invoke invocation => invocation.parameterCount
   | .native invocation => invocation.parameterCount
   | .data command => command.parameterCount

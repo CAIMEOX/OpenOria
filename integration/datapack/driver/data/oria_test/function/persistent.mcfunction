@@ -57,7 +57,7 @@ execute unless score #after oria.test = #before oria.test run scoreboard players
 execute store result score #ptr oria.test run data get storage memory:persistent roots."memory:pair"[0]
 execute unless score #ptr oria.test = #free oria.test run scoreboard players set #ok oria.test 0
 function memory:gc
-function memory:__oria/load
+function memory:zz_oria/load
 function memory:snapshot
 execute unless score #sum memory.oria matches 82 run scoreboard players set #ok oria.test 0
 execute unless score #points memory.oria matches 2 run scoreboard players set #ok oria.test 0
@@ -66,12 +66,12 @@ execute unless score #panic memory.oria matches 0 run scoreboard players set #ok
 
 data modify storage oria_test:memory schema set from storage memory:persistent schema
 data modify storage memory:persistent schema set value "different schema"
-function memory:__oria/load
+function memory:zz_oria/load
 execute unless score #ready memory.oria matches 0 run scoreboard players set #ok oria.test 0
 execute store result score #ptr oria.test run data get storage memory:persistent roots."memory:points"[0]
 execute unless score #ptr oria.test matches 2 run scoreboard players set #ok oria.test 0
 data modify storage memory:persistent schema set from storage oria_test:memory schema
-function memory:__oria/load
+function memory:zz_oria/load
 execute unless score #ready memory.oria matches 1 run scoreboard players set #ok oria.test 0
 execute unless score #panic memory.oria matches 0 run scoreboard players set #ok oria.test 0
 scoreboard players set #memory_ran oria.test 1

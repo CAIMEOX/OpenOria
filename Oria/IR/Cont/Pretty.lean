@@ -80,6 +80,7 @@ private def formatArgs {Γ : List ObjTy} {types : List ObjTy}
 
 private def formatOp {Γ : List ObjTy} {g : Grade} {a : ObjTy} (names : Names Γ) : Op Γ g a → Format
   | .copy value => application "copy" [formatAtom names value]
+  | .unary .snapshotView value => application "snapshot.view" [formatAtom names value]
   | .unary .neg value => application "neg" [formatAtom names value]
   | .unary .not value => application "not" [formatAtom names value]
   | .binary .add left right =>
@@ -106,7 +107,7 @@ private def formatOp {Γ : List ObjTy} {g : Grade} {a : ObjTy} (names : Names Γ
   | .command request => request.formatWith (formatAtom names)
   | .execute scope ref args =>
       let .named name := ref.key
-      scope.fragment.formatWith (formatAtom names) ++ " run " ++
+      scope.formatWith (formatAtom names) ++ " run " ++
         application ("call " ++ name.toString) (formatArgs names args)
   | .memory operation arguments => application operation.format (formatArgs names arguments)
 

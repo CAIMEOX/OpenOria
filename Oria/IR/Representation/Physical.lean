@@ -33,7 +33,7 @@ public def schema? (table : Table) (id : TypeId) : Option ObjectSchema :=
 /-- The same width determines local values, parameters, results, and stored fields. -/
 @[expose, reducible] public def width (table : Table) : ObjTy → Nat
   | .unit => 0
-  | .bool | .i32 | .nbt _ | .nbtRef _ | .option _ | .ref _ => 1
+  | .bool | .i32 | .nbt _ | .snapshot _ | .nbtRef _ | .option _ | .ref _ => 1
   | .data id => match table.form id with | .product n => n | _ => 1
 
 @[expose, reducible] public def arity (table : Table) : List ObjTy → Nat
@@ -47,7 +47,7 @@ public def schema? (table : Table) (id : TypeId) : Option ObjectSchema :=
   | cons a as ih => simp [arity, ih, Nat.add_assoc]
 
 public def boxed (table : Table) : ObjTy → Bool
-  | .option _ | .ref _ | .nbt _ | .nbtRef _ => true
+  | .option _ | .ref _ | .nbt _ | .snapshot _ | .nbtRef _ => true
   | .data id => table.form id == .boxed
   | _ => false
 
@@ -109,6 +109,7 @@ public def build (schemas : Array ObjectSchema) : Except Diagnostic Table := do
   | .option a => #v[.pointer (.option a)]
   | .ref a => #v[.pointer (.ref a)]
   | .nbt t => #v[.pointer (.nbt t)]
+  | .snapshot s => #v[.pointer (.nbt (some s.tag))]
   | .nbtRef s => #v[.pointer (.nbtRef s)]
   | .data id => match h : table.form id with
       | .boxed => by simpa [width, h] using (#v[WordKind.pointer (.data id)])
@@ -124,18 +125,18 @@ public def refLayout (table : Table) (a : ObjTy) : HeapLayout (table.width a) :=
 
 public def check (table : Table) (source : Lean.Name) (location : RepresentationLocation) :
     ObjTy → Except Diagnostic Unit
-  | .unit | .bool | .i32 | .nbt _ | .nbtRef _ => pure ()
+  | .unit | .bool | .i32 | .nbt _ | .snapshot _ | .nbtRef _ => pure ()
   | .option a | .ref a => table.check source location a
   | .data id =>
       if table.schemas.contains id then pure ()
       else throw (.unsupportedRepresentation source (.data id) location)
 
 public def tag {a : ObjTy} {fields : List ObjTy} (table : Table) (ref : Constructor a fields) :
-    Except Diagnostic Int32 := do
+    Except Diagnostic Int32 :=
   match ref with
   | .none => pure 0
   | .some => pure 1
-  | .data (owner := owner) ref =>
+  | .data (owner := owner) ref => do
       let some schema := table.schema? owner | throw (.unknownObjectType owner)
       let some i := schema.constructors.findFinIdx? (·.name == ref.name)
         | throw (.unknownConstructor owner ref.name)

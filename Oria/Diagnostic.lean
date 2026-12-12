@@ -31,16 +31,23 @@ public structure TaskCharge where
   cost : Nat
   deriving BEq, DecidableEq, Repr
 
-/-- The three quota bounds required to enter a task slice. -/
+/-- The command quota required by one scheduled callback. -/
 public structure TaskBudget where
   configured : Nat
   resume : TaskCharge
   work : TaskCharge
   park : TaskCharge
+  capacity : Nat := 1
+  driver : Nat := 0
   deriving BEq, DecidableEq, Repr
 
 /-- Smallest admissible server and pack budget. -/
-@[expose] public def TaskBudget.minimum (b : TaskBudget) : Nat := b.resume.cost + b.work.cost + b.park.cost
+@[expose] public def TaskBudget.sliceMinimum (b : TaskBudget) : Nat :=
+  b.resume.cost + b.work.cost + b.park.cost
+
+/-- Smallest admissible budget for a full callback. -/
+@[expose] public def TaskBudget.minimum (b : TaskBudget) : Nat :=
+  b.driver + b.capacity * b.sliceMinimum
 
 /-- Conditions under which a region has no finite native command bound. -/
 public inductive TaskCostFailure where
@@ -200,8 +207,11 @@ public def Diagnostic.format : Diagnostic → Format
       nest 2 (line ++ "Call path: " ++ group (joinSep (path.map frame) (line ++ "→ ")))
   | .taskBudgetTooSmall b =>
       let item (label : String) (v : TaskCharge) := label ++ Std.format v.cost ++ " — " ++ frame v.frame
-      "Task slice budget " ++ Std.format b.configured ++ " is too small; minimum " ++ Std.format b.minimum ++ "." ++
-        nest 2 (line ++ item "Resume: " b.resume ++ line ++ item "Largest work region: " b.work ++
+      let kind : Format := if b.capacity == 1 then "Task slice budget " else "Task callback budget "
+      let driver : Format := if b.capacity == 1 then .nil else
+        line ++ "Slots: " ++ Std.format b.capacity ++ ", scheduler: " ++ Std.format b.driver
+      kind ++ Std.format b.configured ++ " is too small; minimum " ++ Std.format b.minimum ++ "." ++
+        nest 2 (driver ++ line ++ item "Resume: " b.resume ++ line ++ item "Largest work region: " b.work ++
           line ++ item "Largest park routine: " b.park)
 
 public instance : Std.ToFormat Diagnostic := ⟨Diagnostic.format⟩

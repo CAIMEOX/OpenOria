@@ -57,6 +57,7 @@ private def indexValue : (field : MacroField) → MacroValue field → field.ty 
 
 @[expose] public def dataCommand {mode : Mode} (env : ModeEnv mode) : DataCommand mode → DataCommand
   | .setValue p v => .setValue (dataPath env p) v
+  | .setFromScore p s => .setFromScore (dataPath env p) s
   | .setFrom p q => .setFrom (dataPath env p) (dataPath env q)
   | .appendValue p v => .appendValue (dataPath env p) v
   | .appendFrom p q => .appendFrom (dataPath env p) (dataPath env q)
@@ -223,10 +224,11 @@ public structure Model where
     Scores → Storage → ExternalResult Scores Storage Trace
   schedule : FunctionRef .plain → ChainMode → Callback Scores Storage → Scores → Storage → ExternalResult Scores Storage Trace
   commandLimit : Scores → PrimitiveResult Scores Trace
-  /-- The traversal invokes its continuation with each surviving source's callbacks,
-  threading the resulting state from one execution to the next. An empty traversal
-  returns the flow of {lit}`ChainMode.empty`. -/
+  /-- The traversal evaluates the optional function condition on each selected source
+  before dispatching any bodies. A nonzero return retains its source.
+  It threads state through both phases. An empty traversal returns {lit}`ChainMode.empty`. -/
   execute : {mode : Mode} → FragmentInvocation mode → ModeEnv mode → ChainMode → Callback Scores Storage →
+    Option (Scores → Storage → Option (ExternalResult Scores Storage Trace)) →
     (ChainMode → Callback Scores Storage → Scores → Storage → Option (ExternalResult Scores Storage Trace)) →
     Scores → Storage → Option (ExternalResult Scores Storage Trace)
   condition : ScoreCondition → Scores → Bool
@@ -501,7 +503,10 @@ mutual
         let r := model.commandLimit state.scores
         some ((state.applyScore r).deliver chain cb r.outcome)
       | .data c =>
-        let r := model.data (dataCommand env c) state.storage
+        let op := match dataCommand env c with
+          | .setFromScore path s => .setValue path (.int ((model.score? s state.scores).getD 0))
+          | op => op
+        let r := model.data op state.storage
         some ((state.applyData r).deliver chain cb r.outcome)
       | .schedule f =>
         let r := model.schedule f chain cb state.scores state.storage
@@ -512,11 +517,15 @@ mutual
       | .native i =>
         let r := model.native i env chain cb state.scores state.storage
         some ⟨state.applyExternal r, r.flow⟩
-      | .execute scope f => do
-        let r ← model.execute scope env chain cb (fun mode callback scores storage => do
-          let r ← evalBody model code fuel (kind := .plain) () ⟨scores, storage, #[]⟩ (code.body f)
+      | .execute scope f condition => do
+        let run (callee : FunctionRef .plain) (mode : ChainMode) (callback : Callback model.Scores model.Storage)
+            (scores : model.Scores) (storage : model.Storage) :
+            Option (ExternalResult model.Scores model.Storage model.Trace) := do
+          let r ← evalBody model code fuel (kind := .plain) () ⟨scores, storage, #[]⟩ (code.body callee)
           let r := r.fromCall mode callback
-          return ⟨r.state.scores, r.state.storage, r.flow, r.state.trace⟩) state.scores state.storage
+          return ⟨r.state.scores, r.state.storage, r.flow, r.state.trace⟩
+        let test := condition.map fun c => run c .returning Callback.ignore
+        let r ← model.execute scope env chain cb test (run f) state.scores state.storage
         return ⟨state.applyExternal r, r.flow⟩
       | .function f => do
         let r ← evalBody model code fuel (kind := .plain) () state (code.body f)
@@ -578,6 +587,16 @@ mutual
         | .returned _ => pure r
         | .next _ => evalMacroLines model code fuel rest env r.state
 end
+
+/-- The integer score provider supplies the exact word to an ordinary NBT set,
+including the set's native receipt when the destination already contains that word. -/
+public theorem evalWith_setFromScore {mode : Mode} (model : Model) (code : Code) (fuel : Nat)
+    (env : ModeEnv mode) (state : State model) (path : DataPath mode) (s : Score)
+    (chain : ChainMode) (cb : Callback model.Scores model.Storage) :
+    evalWith model code fuel env state (.data (.setFromScore path s)) chain cb =
+      evalWith model code fuel env state
+        (.data (.setValue path (.int ((model.score? s state.scores).getD 0)))) chain cb := by
+  cases fuel <;> rfl
 
 /-- Evaluate one native command with the initial single source. -/
 @[expose] public def evalCommand {mode : Mode} (model : Model) (code : Code) (fuel : Nat)

@@ -14,7 +14,8 @@ private abbrev Packed := (kind : FunctionKind) × FunctionDef kind
 
 private def path (config : Oria.Runtime.Config) (key : String)
     (suffix : List Nbt.PathSegment := []) : StoragePath :=
-  ⟨config.runtime, ⟨.key ⟨key⟩, suffix⟩⟩
+  let path := config.workspace.field key
+  { path with path := { path.path with tail := path.path.tail ++ suffix } }
 
 private def frame (config : Oria.Runtime.Config) (suffix : List Nbt.PathSegment) : StoragePath :=
   path config "promotion" (.index (-1) :: suffix)
@@ -28,7 +29,7 @@ private def fromScore (target : StoragePath) (source : Score) : Command .plain :
 private def fromData (target : Score) (source : StoragePath) : Command .plain :=
   .store .result (.score target) (.data (.get source))
 
-private def position : Fin Heap.addressSchema.fields.length := ⟨0, by simp [Heap.addressSchema]⟩
+private abbrev position := Heap.addressPosition
 
 private def sourceAddress (config : Oria.Runtime.Config) : List (Command .plain) :=
   let index := Runtime.score config "#promote_index"
@@ -55,7 +56,8 @@ private def failure (config : Oria.Runtime.Config) : List (Command .plain) :=
 private def memoSave (config : Oria.Runtime.Config) (index : Nat) : Except Diagnostic Packed := do
   let ref ← macroRef config s!"copy/{index}/memo"
   let command : Command (.macro Heap.addressSchema) :=
-    .data (.setFrom (.key (path config "memo") position []) (path config "memo_entry"))
+    .data (.setFrom (.key (path config "memo") position [] (numeric := Heap.addressFieldType _))
+      (path config "memo_entry"))
   pure ⟨.macro Heap.addressSchema, ⟨ref, .macro #[macroLine command (by
     simp [command, Command.parameterCount, DataCommand.parameterCount, DataPath.parameterCount])]⟩⟩
 
@@ -133,13 +135,15 @@ private def lookup (config : Oria.Runtime.Config) (index : Nat)
   let wrong : ScoreCondition := .matches plan (.exact (Int32.ofNat index))
   let get : Command (.macro Heap.addressSchema) :=
     .store .success (.score found)
-      (.store .result (.score dst) (.data (.get (.key memo position [.key ⟨"dst"⟩]))))
+      (.store .result (.score dst) (.data (.get (.key memo position [.key ⟨"dst"⟩]
+        (numeric := Heap.addressFieldType _)))))
   let getPlan : Command (.macro Heap.addressSchema) :=
     .when .positive hit
-      (.store .result (.score plan) (.data (.get (.key memo position [.key ⟨"plan"⟩]))))
+      (.store .result (.score plan) (.data (.get (.key memo position [.key ⟨"plan"⟩]
+        (numeric := Heap.addressFieldType _)))))
   let readObject : Command (.macro Heap.addressSchema) :=
     .data (.setFrom (path config "memory_object")
-      (.index ⟨config.runtime, .key "arena"⟩ position []))
+      (.index (config.workspace.field "arena") position [] (numeric := Heap.addressFieldType _)))
   let mut lines : Array (FunctionLine Heap.addressSchema) := #[
     macroLine get (by simp [get, Command.parameterCount, DataCommand.parameterCount, DataPath.parameterCount]),
     macroLine getPlan (by simp [getPlan, Command.parameterCount, DataCommand.parameterCount, DataPath.parameterCount]),

@@ -3,6 +3,7 @@ module
 public import Oria.Language.Persistent
 public import Oria.Meta.McFunction
 public import Lean.EnvExtension
+import Oria.Meta.Registry
 meta import all Oria.Language.Persistent
 meta import all Oria.Language.Builder
 meta import all Oria.Meta.McFunction
@@ -17,7 +18,8 @@ private instance : Inhabited RootDefinition where
   default := ⟨⟨.anonymous, ⟨[], .unit, .pure⟩,
     IR.Tree.Def.build (fun _ => pure (.ret .unit))⟩, ⟨.anonymous⟩⟩
 
-private initialize declarations : MapDeclarationExtension RootDefinition ← mkMapDeclarationExtension
+private initialize declarations : MapDeclarationExtension RootDefinition ←
+  mkMapDeclarationExtension (exportEntriesFn := exportCompilerEntries)
 
 public def find? (env : Environment) (decl : Name) : Option RootDefinition :=
   declarations.find? env decl

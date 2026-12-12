@@ -28,6 +28,19 @@ private def forward := show Prog _ Unit from do
   if n != 9 then Prog.fail
 
 @[mcfunction]
+private def clearedLength := show Prog _ Unit from do
+  let s ← Nbt.alloc (Buffer.mk #[4] "")
+  Nbt.clear s Buffer.Nbt.values
+  let n ← Nbt.length s Buffer.Nbt.values
+  if n != 0 then Prog.fail
+
+@[mcfunction]
+private def rootNumber := show Prog _ Unit from do
+  let v ← Nbt.literal (nbt% -4.25d)
+  let n ← Nbt.toI32 v
+  if n != -5 then Prog.fail
+
+@[mcfunction]
 private def aliases (a b : Val (Nbt.Ref Buffer)) (i j : Val Int32) := show Prog _ Int32 from do
   let old ← a.values[i]
   b.values[j] := old + 1
@@ -115,6 +128,16 @@ private def failure := show Prog _ Unit from do
   if read then Prog.fail
 
 @[mcfunction]
+private def duplicateKeys := show Prog _ Unit from do
+  let doc ← Nbt.alloc (nbt% {x: 1, x: 2} : Nbt.Value .compound)
+  let unchanged ← (Nbt.set doc .root (.literal (nbt% {x: 2}))).isSuccess
+  if unchanged then Prog.fail
+  Nbt.set doc .root (.literal (nbt% {entries: [{x: 1, x: 2}], tag: 5}))
+  let unchanged ← (Nbt.set doc .root (.literal (nbt% {tag: 5, entries: [{x: 2}]}))).isSuccess
+  if unchanged then Prog.fail
+  Nbt.set doc .root (.literal (nbt% {entries: [{x: 2, x: 1}], tag: 5}))
+
+@[mcfunction]
 private def joined (s : Val (Nbt.Ref Buffer)) (b : Val Bool) := show Prog _ Int32 from do
   let _before ← s.values[0]
   if b then
@@ -175,15 +198,20 @@ private def joins := show Prog _ Unit from do
 
 public def entries : Datapack.Builder Unit := do
   Datapack.entry "memory/forward" forward.ref
+  Datapack.entry "memory/cleared-length" clearedLength.ref
+  Datapack.entry "memory/root-number" rootNumber.ref
   Datapack.entry "memory/alias" aliasing.ref
   Datapack.entry "memory/indices" signedIndices.ref
   Datapack.entry "memory/resize" resizing.ref
   Datapack.entry "memory/call" calls.ref
   Datapack.entry "memory/failure" failure.ref
+  Datapack.entry "memory/duplicate-keys" duplicateKeys.ref
   Datapack.entry "memory/join" joins.ref
 
 @[datapack]
 public def forwardArtifact : Datapack.Spec := Datapack.build {ns := "memory_forward"} do
   Datapack.entry "run" forward.ref
+  Datapack.entry "cleared-length" clearedLength.ref
+  Datapack.entry "root-number" rootNumber.ref
 
 end Oria.Proofs.Fixtures.Memory

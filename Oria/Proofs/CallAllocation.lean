@@ -21,14 +21,19 @@ private def usesStack {s : Oria.Program.ClosedProgram} {p : IR.Machine.Program s
 private def increment (value : Val Int32) : Prog .pure Int32 :=
   Prog.pure (value + 1)
 
+-- The leaf can inline into these callees. Their callers still exercise the ABI.
+@[mcfunction]
+private def twice (value : Val Int32) : Prog .pure Int32 :=
+  Prog.bind (increment.call value) fun x => Prog.pure (x + 1)
+
 @[mcfunction]
 private def wide (value : Val Int32) : Prog .pure Int32 :=
-  Prog.bind (Prog.pure (value + 1)) fun x =>
+  Prog.bind (increment.call value) fun x =>
     Prog.bind (Prog.pure (value + 2)) fun y => Prog.pure (x + y)
 
 @[mcfunction]
 private def inputOnly (value : Val Int32) : Prog .pure Int32 :=
-  Prog.bind (increment.call value) fun _ => Prog.pure value
+  Prog.bind (twice.call value) fun _ => Prog.pure value
 
 @[mcfunction]
 private def acrossCall (value : Val Int32) : Prog .pure Int32 :=

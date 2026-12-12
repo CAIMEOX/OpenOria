@@ -38,9 +38,11 @@ private def compileCore (env : Lean.Environment) (spec : Spec) : Except Diagnost
   let prepared ← Lower.Machine.prepare candidate
   let config : Lower.DP121.Config := {
     resourceNamespace := settings.ns
+    directory := spec.internalDirectory
     objective
     registerBudget := settings.registerBudget
     sliceBudget := settings.sliceBudget
+    taskSlots := settings.taskSlots
     globals := spec.globals
     scores := spec.scores
     rootNames := Std.HashMap.ofList (spec.persistentRoots.toList.map fun (id, ref) => (ref.ref.name, id))

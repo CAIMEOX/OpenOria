@@ -83,6 +83,19 @@ public def Body.exit {f : List Signature} {l : List Nat} {r n : Nat} :
   | .done exit => ⟨_, exit⟩
   | .step _ next => next.exit
 
+/-- Return one destination for each edge, including repeated edges to the same block. -/
+public def Body.successors {f : List Signature} {l : List Nat} {r n : Nat}
+    (body : Body f l r n) : List (Fin l.length) :=
+  let ⟨_, exit⟩ := body.exit
+  (exit.traverse Atom.var (fun e => do
+    modify (e.target.index :: ·)
+    pure e) : StateM (List (Fin l.length)) _).run [] |>.2
+
+/-- Count incoming CFG edges by block index. The entry is still callable as a function. -/
+public def Def.incoming {f : List Signature} {s : Signature} (d : Def f s) : Array Nat :=
+  (List.finRange d.layout.length).foldl (init := Array.replicate d.layout.length 0) fun counts i =>
+    (d.blocks.get i).successors.foldl (fun counts j => counts.modify j.val (· + 1)) counts
+
 /-- Fold instruction metadata without exposing or rebuilding the scoped prefix. -/
 public def Body.foldOps {α : Type} {f : List Signature} {l : List Nat} {r n : Nat}
     (visit : {n m : Nat} → α → Op f n m → α) (initial : α) : Body f l r n → α

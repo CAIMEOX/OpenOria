@@ -63,6 +63,7 @@ public def divRem {k : Nat} (op : DivOp) (bank : Layout k) (targets : Vector (Op
 
 public def unary {k : Nat} {a b : ObjTy}
     (bank : Layout k) : UnaryOp a b → Place → Transfer.Source Place → List (Command .plain)
+  | .snapshotView, target, value => copy target value
   | .neg, target, value =>
   let out := match target with | .score s => s | .storage _ => bank.scratch[2]
   let (before, source) := if value == .loc (.score out) then

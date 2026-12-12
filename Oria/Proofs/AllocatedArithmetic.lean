@@ -17,8 +17,8 @@ run_cmd
     | throwError "register layout failed"
   let left := bank.registers[0]
   let right := bank.registers[1]
-  let leftCell := Stack.slot (.ofString "arithmetic:runtime") .current .locals 0
-  let rightCell := Stack.slot (.ofString "arithmetic:runtime") .current .locals 1
+  let leftCell := Stack.slot ⟨.ofString "arithmetic:runtime", none⟩ .current .locals 0
+  let rightCell := Stack.slot ⟨.ofString "arithmetic:runtime", none⟩ .current .locals 1
   let model : Model := { DP121Semantics.countingModel with
     Scores := Score → Int32
     Storage := StoragePath → Int32

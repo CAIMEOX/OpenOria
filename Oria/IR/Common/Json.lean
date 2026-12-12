@@ -20,6 +20,7 @@ mutual
     | .bool => .str "bool"
     | .i32 => .str "i32"
     | .nbt tag => Json.mkObj [("nbt", toJson tag)]
+    | .snapshot schema => Json.mkObj [("snapshot", toJson schema)]
     | .nbtRef schema => Json.mkObj [("nbtRef", toJson schema)]
     | .option a => Json.mkObj [("option", typeJson a)]
     | .ref a => Json.mkObj [("ref", typeJson a)]

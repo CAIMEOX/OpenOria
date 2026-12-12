@@ -293,9 +293,20 @@ Runtime recursion may diverge; its grade describes effects. Attributes and termi
 hints belong to the host-recursion form.
 
 `for` iterates a finite host List, Array, or range during construction. `break` and
-`continue` act within that loop; `return` exits the containing object block. Runtime loops
-use recursive object calls. `Task.checkpoint` and `Task.yield` are explicit suspension
-operations. See [recursion](recursion.md) and [tasks](tasks.md).
+`continue` act within that loop; `return` exits the containing object block. For runtime
+bounds, `Oria.Std.forRange`, `foldRange`, `findRange`, and `anyRange` generate recursive object calls
+over a signed half-open I32 range. Their callbacks are supplied by Lean while constructing
+the program. The corresponding `Task` operations insert a checkpoint before each callback.
+See [recursion](recursion.md) and [tasks](tasks.md).
+
+`Oria.Std.Stream` composes runtime ranges and owned NBT arrays with `map`, `filter`,
+and `zip`. A terminal `fold` generates one recursive object loop for the pipeline.
+`i32Array` reads each visited word once. `arrayPaths` supplies typed element paths
+for arbitrary array schemas. Both capture the length when the fold starts.
+A zip pulls left first and retains that value while searching for a right match.
+`foldTask` checkpoints before each source element, including rejected ones. A task
+can therefore park between a pair's left and right reads. Snapshot the inputs first
+when both reads must describe the same state.
 
 ## Deriving and declaration attributes
 

@@ -1,7 +1,7 @@
 # Building the documentation
 
 Standard library guides, declaration contracts, and examples live in Lean source files.
-[doc-gen4](https://github.com/leanprover/doc-gen4/blob/v4.31.0-rc2/README.md)
+[doc-gen4](https://github.com/leanprover/doc-gen4/blob/v4.36.0-rc2/README.md)
 generates searchable HTML from them. The documentation project reads the current Oria
 working tree through a path dependency and shares its `.lake/packages` directory.
 This directory's Lake configuration and manifest manage the generator's dependencies.

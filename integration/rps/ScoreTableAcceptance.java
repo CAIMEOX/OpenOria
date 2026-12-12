@@ -67,7 +67,7 @@ public final class ScoreTableAcceptance {
 
         PlayerAcceptance.server(t, "data modify storage " + ns + ":memo stamp set value 73");
         set(t, ns, weight, 999);
-        call(t, ns, "__oria/load");
+        call(t, ns, "zz_oria/load");
         ready(t, ns, true);
         expect(t, ns, weight, -7);
         expect(t, ns, total, -151);
@@ -80,16 +80,16 @@ public final class ScoreTableAcceptance {
         var incompatible = manifest.copy();
         incompatible.putString("scores", "other schema");
         storage.set(id, incompatible);
-        call(t, ns, "__oria/load");
+        call(t, ns, "zz_oria/load");
         ready(t, ns, false);
         call(t, ns, "advance");
         expect(t, ns, total, -151);
         storage.set(id, manifest);
-        call(t, ns, "__oria/load");
+        call(t, ns, "zz_oria/load");
         ready(t, ns, true);
 
         PlayerAcceptance.server(t, "scoreboard players reset " + b + " " + ns + ".oria");
-        call(t, ns, "__oria/load");
+        call(t, ns, "zz_oria/load");
         ready(t, ns, false);
         expect(t, ns, b, null);
         expect(t, ns, a, 11);
@@ -98,7 +98,7 @@ public final class ScoreTableAcceptance {
         t.assertTrue(storage.get(Identifier.parse(ns + ":memo")).getIntOr("stamp", -1) == 73,
             ns + " score initialization changed an existing native document");
         set(t, ns, b, 4);
-        call(t, ns, "__oria/load");
+        call(t, ns, "zz_oria/load");
         ready(t, ns, true);
     }
 

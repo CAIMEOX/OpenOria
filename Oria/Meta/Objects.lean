@@ -18,7 +18,7 @@ public def collect (env : Lean.Environment) (types : Array ObjTy) :
     unless seen.contains type do
       seen := seen.insert type
       match type with
-      | .unit | .bool | .i32 | .nbt _ | .nbtRef _ => pure ()
+      | .unit | .bool | .i32 | .nbt _ | .snapshot _ | .nbtRef _ => pure ()
       | .option a | .ref a => pending := pending.push a
       | .data id =>
           let ⟨name, args⟩ := id

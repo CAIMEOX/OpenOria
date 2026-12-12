@@ -46,11 +46,23 @@ public structure Region where
   parkCost : Nat
   deriving Lean.ToJson
 
+/-- Quota and diagnostic identity of one registered task definition in a slot pool. -/
+public structure TaskOwner where
+  /-- The suffix of the owner's status, slice and park scores. -/
+  id : Nat
+  /-- Kernel identity of the task definition shared by its aliases. -/
+  source : Lean.Name
+  /-- Smallest share that can restore this task, run a region, and handle its exit. -/
+  minimum : Nat
+  /-- Physical identity of the largest reachable work region. -/
+  limitingRegion : String
+  deriving Lean.ToJson
+
 /-- Admission parameters shared with the metered runtime. -/
 public structure Task where
-  /-- Pack's configured slice cap. -/
+  /-- Pack's configured callback cap. -/
   configuredBudget : Nat
-  /-- Smallest valid slice cap. -/
+  /-- Smallest valid callback cap for all slots to progress. -/
   minimumRequired : Nat
   /-- Bootstrap charge before a region begins. -/
   resumeCost : Nat
@@ -60,6 +72,14 @@ public structure Task where
   maxParkCost : Nat
   /-- Regions ordered by descending work cost, then by physical identity. -/
   regions : Array Region
+  /-- Maximum number of live task definitions. -/
+  capacity : Nat := 1
+  /-- Scheduler reserve before dividing the remaining quota among due slots. -/
+  driverCost : Nat := 0
+  /-- Command quota sufficient for the scheduler's error-only callback. -/
+  errorCost : Nat := 0
+  /-- Per-owner admission bounds and diagnostic identifiers. -/
+  owners : Array TaskOwner := #[]
   deriving Lean.ToJson
 
 end Report
@@ -129,6 +149,12 @@ public def Report.format (r : Report) : Std.Format := private_decl% (Id.run do
   if let some t := r.task then
     rows := rows.push ("Task minimum=" ++ num t.minimumRequired ++ "  resume=" ++ num t.resumeCost ++
       "  work=" ++ num t.maxWorkCost ++ "  park=" ++ num t.maxParkCost)
+    if t.capacity > 1 then
+      rows := rows.push ("Slots=" ++ num t.capacity ++ "  scheduler=" ++ num t.driverCost ++
+        "  budget-error=" ++ num t.errorCost)
+      rows := rows.push (table #v["owner", "minimum"] "source / limiting region" (t.owners.map fun o =>
+        (#v[o.id, o.minimum], Std.Format.group (Std.Format.text
+          (Lean.privateToUserName o.source).toString ++ Std.Format.nest 2 (nl ++ o.limitingRegion)))))
     rows := rows.push (table #v["work-cost","park-cost"] "source / work / park" (t.regions.map fun a =>
       (#v[a.workCost, a.parkCost], Std.Format.group (Std.Format.text ((a.source.map (Lean.privateToUserName · |>.toString)).getD "runtime") ++
         Std.Format.nest 2 (nl ++ a.work ++ nl ++ a.park)))))

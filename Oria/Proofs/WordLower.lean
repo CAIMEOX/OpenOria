@@ -65,7 +65,7 @@ run_cmd
     let .ok commands := Std.Manifest.commandCatalog | throwError "command catalog failed"
     let .ok target := Lower.DP121.lower config program commands
       | throwError "word program did not lower to DP121"
-    let path := s!"oria:__oria/m{index.val}/b{definition.entry.index.val}"
+    let path := s!"oria:zz_oria/m{index.val}/b{definition.entry.index.val}"
     let some rendered := target.functions.findSome? (fun ⟨_, function⟩ =>
         if function.ref.id.render == path then some (function.body.pretty 120) else none)
       | throwError "command function was not emitted"

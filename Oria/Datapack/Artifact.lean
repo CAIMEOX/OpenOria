@@ -4,6 +4,7 @@ public import Oria.Datapack.Spec
 meta import Oria.Datapack.Resource
 public import Oria.IR.DP121.Program
 import Oria.IR.DP121.Pretty
+import Oria.Runtime.Config
 import Lean.Data.Json.FromToJson.Basic
 public import Lean.ToExpr
 import Lean.Elab.Deriving.ToExpr
@@ -59,8 +60,9 @@ public def ofProgram (spec : Spec) (program : Target.DP121.Program)
   let settings := spec.settings
   let files := program.functions.map fun ⟨_, definition⟩ =>
     functionFile definition.ref.id (definition.body.pretty 120)
-  let load := FunctionId.ofParts settings.ns "__oria/load"
-  let tick := FunctionId.ofParts settings.ns "__oria/tick"
+  let internal := Runtime.functionId settings.ns spec.internalDirectory .main
+  let load ← internal "load"
+  let tick ← internal "tick"
   let plain (id : FunctionId) := program.functions.any fun
     | ⟨.plain, definition⟩ => definition.ref.id.render == id.render
     | ⟨.macro _, _⟩ => false

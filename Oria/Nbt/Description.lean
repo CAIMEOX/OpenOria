@@ -19,6 +19,14 @@ public inductive Schema where
   | variant (cases : List (String × List Schema))
   deriving Hashable, Repr
 
+/-- The native outer tag determined by a schema. Contents of compound/list tags retain their schema. -/
+@[expose, implicit_reducible] public def Schema.tag : Schema → Tag
+  | .atom t => t
+  | .boolean => .byte
+  | .enumeration _ => .string
+  | .list _ => .list
+  | .record _ | .variant _ => .compound
+
 /- Lean's equality deriving does not support this nested description. The mutually
 recursive comparison follows its lists explicitly, as the object-type comparison does. -/
 mutual
@@ -83,11 +91,40 @@ public instance : LawfulBEq Schema where
   rfl := by intro a; exact decide_eq_true rfl
   eq_of_beq := by intro a b h; exact of_decide_eq_true h
 
-/-- One source type's native representation and its host codec law. -/
-public class Repr (a : Type) extends ToNbt a, FromNbt a where
+/-- A codec issued for this source type and schema. Its implementation stays opaque
+to clients; the schema itself is available to type inference. -/
+public structure Codec (a : Type) (schema : Schema) where
   private mk ::
+  encoder : ToNbt a
+  decoder : FromNbt a
+  roundTrip (x : a) : @FromNbt.fromNbt a decoder (@ToNbt.toNbt a encoder x) = .ok x
+  outer (x : a) : (@ToNbt.toNbt a encoder x).1 = schema.tag
+
+private def certify {a : Type} (schema : Schema) [e : ToNbt a] [d : FromNbt a]
+    (law : ∀ x : a, FromNbt.fromNbt (ToNbt.toNbt x) = .ok x)
+    (tag : ∀ x : a, (ToNbt.toNbt x).1 = schema.tag) : Codec a schema :=
+  ⟨e, d, law, tag⟩
+
+/-- A transparent schema paired with the codec certified specifically for it. -/
+public class Repr (a : Type) where
   schema : Schema
-  roundTrip (v : a) : fromNbt (toNbt v) = Except.ok v
+  codec : Codec a schema
+
+public instance Repr.toToNbt {a : Type} [r : Repr a] : ToNbt a := r.codec.encoder
+public instance Repr.toFromNbt {a : Type} [r : Repr a] : FromNbt a := r.codec.decoder
+
+/-- Encoding followed by decoding recovers the original host value. -/
+public theorem Repr.roundTrip {a : Type} [r : Repr a] (x : a) :
+    @FromNbt.fromNbt a r.toFromNbt (@ToNbt.toNbt a r.toToNbt x) = .ok x := r.codec.roundTrip x
+
+/-- A snapshot's indexed tag agrees with every encoding issued by its source representation. -/
+public theorem Repr.encoded_tag {a : Type} [r : Repr a] (x : a) :
+    (@ToNbt.toNbt a r.toToNbt x).1 = r.schema.tag := r.codec.outer x
+
+/-- Nominal source type of an immutable snapshot taken through a trusted schema.
+Its object representation is the ordinary, tagged NBT pointer. -/
+public structure Snapshot (a : Type) [Repr a] where
+  private mk ::
 
 /-- A derived record field and its laws for reading and updating a decoded native record. -/
 public structure Field (a b : Type) [Repr a] [Repr b] where
@@ -143,13 +180,23 @@ set_option backward.privateInPublic true in
 
 end Access
 
-public instance {t : Tag} : Repr (Value t) := private_decl% ⟨.atom t, from_to_value⟩
+public instance {t : Tag} : Repr (Value t) := ⟨.atom t, private_decl% certify _ (from_to_value) (fun _ => rfl)⟩
 
-public instance : Repr Int8 := private_decl% ⟨.atom .byte, from_to_int8⟩
+/-- The schema-directed codec for a raw tagged value preserves its source tree. -/
+@[simp] public theorem Repr.value_encode {t : Tag} (v : Value t) :
+    @ToNbt.toNbt (Value t) Repr.toToNbt v = ⟨t, v⟩ := private_decl% rfl
 
-public instance : Repr Int16 := private_decl% ⟨.atom .short, from_to_int16⟩
+/-- Decoding a raw value of the expected tag returns its native contents. -/
+@[simp] public theorem Repr.value_decode {t : Tag} (v : Value t) :
+    @FromNbt.fromNbt (Value t) Repr.toFromNbt ⟨t, v⟩ = Except.ok v := by
+  rw [← Repr.value_encode v]
+  exact Repr.roundTrip v
 
-public instance : Repr Int32 := private_decl% ⟨.atom .int, from_to_int32⟩
+public instance : Repr Int8 := ⟨.atom .byte, private_decl% certify _ (from_to_int8) (fun _ => rfl)⟩
+
+public instance : Repr Int16 := ⟨.atom .short, private_decl% certify _ (from_to_int16) (fun _ => rfl)⟩
+
+public instance : Repr Int32 := ⟨.atom .int, private_decl% certify _ (from_to_int32) (fun _ => rfl)⟩
 
 /-- The integer view accepts precisely an IntTag. -/
 public theorem Repr.int32_decode (raw : Any) :
@@ -157,20 +204,24 @@ public theorem Repr.int32_decode (raw : Any) :
       | ⟨.int, .int n⟩ => some n
       | _ => none := private_decl% (by obtain ⟨_, v⟩ := raw; cases v <;> rfl)
 
-public instance : Repr Int64 := private_decl% ⟨.atom .long, from_to_int64⟩
+public instance : Repr Int64 := ⟨.atom .long, private_decl% certify _ (from_to_int64) (fun _ => rfl)⟩
 
-public instance : Repr Float32 := private_decl% ⟨.atom .float, from_to_float32⟩
+public instance : Repr Float32 := ⟨.atom .float, private_decl% certify _ (from_to_float32) (fun _ => rfl)⟩
 
-public instance : Repr Float := private_decl% ⟨.atom .double, from_to_float⟩
+public instance : Repr Float := ⟨.atom .double, private_decl% certify _ (from_to_float) (fun _ => rfl)⟩
 
-public instance : Repr String := private_decl% ⟨.atom .string, from_to_string⟩
+public instance : Repr String := ⟨.atom .string, private_decl% certify _ (from_to_string) (fun _ => rfl)⟩
 
-public instance : Repr Bool := private_decl% ⟨.boolean, from_to_bool⟩
+public instance : Repr Bool := ⟨.boolean, private_decl% certify _ (from_to_bool) (fun _ => rfl)⟩
 
-public instance : Repr Unit := private_decl% ⟨.record [], from_to_unit⟩
+public instance : Repr Unit := ⟨.record [], private_decl% certify _ (from_to_unit) (fun _ => rfl)⟩
 
-public instance {a : Type} [r : Repr a] : Repr (Array a) :=
-  private_decl% ⟨.list r.schema, from_to_array r.roundTrip⟩
+public instance {a : Type} [r : Repr a] : Repr (Array a) := ⟨.list r.schema, private_decl% certify _ (from_to_array r.roundTrip) (fun _ => rfl)⟩
+
+/-- A host array encodes as an ordered ListTag of its element codec's values. -/
+public theorem Repr.array_encode {a : Type} [r : Repr a] (xs : Array a) :
+    @ToNbt.toNbt (Array a) Repr.toToNbt xs =
+      ⟨.list, .list (Values.ofValues (xs.map (@ToNbt.toNbt a r.toToNbt)))⟩ := private_decl% rfl
 
 /-- The array codec of typed storage reads native elements in their original order. -/
 public theorem Repr.array_decode {a : Type} [Repr a] (raw : Any) :
@@ -179,11 +230,11 @@ public theorem Repr.array_decode {a : Type} [Repr a] (raw : Any) :
           (fun v => (@FromNbt.fromNbt a Repr.toFromNbt v).toOption)).map List.toArray
       | _ => none := private_decl% Decode.array_toOption raw
 
-public instance {a : Type} [r : Repr a] : Repr (List a) :=
-  private_decl% ⟨.list r.schema, from_to_list r.roundTrip⟩
+public instance {a : Type} [r : Repr a] : Repr (List a) := ⟨.list r.schema, private_decl% certify _ (from_to_list r.roundTrip) (fun _ => rfl)⟩
 
-public instance {a : Type} [r : Repr a] : Repr (Option a) := private_decl%
-  ⟨.variant [("none", []), ("some", [r.schema])], from_to_option r.roundTrip⟩
+public instance {a : Type} [r : Repr a] : Repr (Option a) :=
+  ⟨.variant [("none", []), ("some", [r.schema])],
+    private_decl% certify _ (from_to_option r.roundTrip) (by intro x; cases x <;> rfl)⟩
 
 public def Access.at {i a b : Type} [Repr a] [Repr b]
     (p : Access i a (Array b)) (index : i) : Access i a b :=

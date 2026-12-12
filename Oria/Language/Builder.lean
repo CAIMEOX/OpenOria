@@ -112,6 +112,12 @@ private def reveal {A : Type} {r : Region} {a : ObjTy} {object : Object A a}
     (value : @Val A r a object) : IR.Tree.Expr a :=
   value.expr
 
+/-- View a trusted native snapshot as its exact outer tag in the same region.
+The cast changes the logical index; lowering retains the original word. -/
+public def Nbt.asData {a : Type} [r : Nbt.Repr a] {k : Region} (v : Val (Nbt.Snapshot a) k) :
+    Val (Nbt.Data (some r.schema.tag)) k :=
+  private_decl% ofExpr (.unary .snapshotView (reveal v))
+
 private def revealEncoded {a : ObjTy} (value : EncodedVal a) : IR.Tree.Expr a :=
   value.expr
 
@@ -211,6 +217,17 @@ end Command
 
 namespace Execute
 
+private def scopedBody {g : Grade} {A : Type} {a : ObjTy} [Object A a]
+    (scope : Scope EncodedVal) (body : Prog g A)
+    (_supported : a = .unit ∨ a = .i32) (_synchronous : g.canSuspend = false) :
+    Prog (scope.grade g) Unit :=
+  makeProg do
+    let tree ← body.quote
+    let body ← IR.Tree.Build.bind tree fun value =>
+      Pure.pure (IR.Tree.Tree.ret (if h : a = .i32 then h ▸ value else .i32 0))
+    pure (IR.Tree.Tree.scoped (scope.map revealEncoded)
+      ((Grade.seq_pure g) ▸ body))
+
 /-- Run a Unit- or Int32-returning body per selected context. Failure stops that branch;
 normal Unit completion supplies result zero. Lexical captures are retained. -/
 public def forEach {g : Grade} {A : Type} {a : ObjTy} [Object A a]
@@ -218,12 +235,14 @@ public def forEach {g : Grade} {A : Type} {a : ObjTy} [Object A a]
     (_supported : a = .unit ∨ a = .i32 := by first | exact Or.inl rfl | exact Or.inr rfl)
     (_synchronous : g.canSuspend = false := by decide) :
     Prog ((Scope.ofSteps steps).grade g) Unit :=
-  makeProg do
-    let tree ← body.quote
-    let body ← IR.Tree.Build.bind tree fun value =>
-      Pure.pure (IR.Tree.Tree.ret (if h : a = .i32 then h ▸ value else .i32 0))
-    pure (IR.Tree.Tree.scoped ((Scope.ofSteps steps).map revealEncoded)
-      ((Grade.seq_pure g) ▸ body))
+  scopedBody (Scope.ofSteps steps) body _supported _synchronous
+
+/-- Resolve the selector once and run the synchronous body as its sole matching entity.
+Zero or multiple matches skip the body. Failure ends its invocation, as in `forEach`. -/
+public def asSingle {g : Grade} (selector : Oria.Command.Selector) (body : Prog g Unit)
+    (_synchronous : g.canSuspend = false := by decide) :
+    Prog ((Scope.ofSteps (v := EncodedVal) [.as selector]).grade g) Unit :=
+  scopedBody {Scope.ofSteps [.as selector] with exactlyOne := true} body (.inl rfl) _synchronous
 
 end Execute
 

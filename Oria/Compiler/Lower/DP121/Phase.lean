@@ -22,8 +22,8 @@ public def leave (objective : Oria.Command.Objective) : Command .plain :=
   set objective .idle
 
 /-- A suspended task retains objects outside the persistent root set. -/
-public def quiescent (objective : Oria.Command.Objective) : List (Command .plain) :=
-  [guard objective, .when .positive
-    (.matches ⟨.ofToken "#task.phase", objective⟩ (.atLeast 1)) .returnFail]
+public def quiescent (objective : Oria.Command.Objective) (active : Option Score) : List (Command .plain) :=
+  guard objective :: active.toList.map fun score =>
+    .when .positive (.matches score (.atLeast 1)) .returnFail
 
 end Oria.Lower.DP121.Phase

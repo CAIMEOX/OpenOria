@@ -79,8 +79,10 @@ private def seed : Root Int32 := Root.init do
   persist n
 
 @[root]
-private def unavailable : Root Int32 :=
-  Root.init (Prog.fail (A := Int32) (r := .persistent))
+private def unavailable : Root Int32 := Root.init do
+  let candidate ← Nbt.literal (nbt% {value: 41})
+  (persist candidate).discard
+  Prog.fail (A := Int32) (r := .persistent)
 
 @[datapack]
 public def unready : Datapack.Spec := Datapack.build {ns := "failure_unready", registerBudget := 6} do

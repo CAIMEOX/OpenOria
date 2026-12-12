@@ -24,6 +24,7 @@ public inductive Value : ObjTy → Type where
   | bool : Bool → Value .bool
   | i32 : Int32 → Value .i32
   | nbt {t : Option Nbt.Tag} : Nbt.ValueAt t → Value (.nbt t)
+  | snapshot {s : Nbt.Schema} : Nbt.Value s.tag → Value (.snapshot s)
   | nbtRef {s : Nbt.Schema} : Nat → Value (.nbtRef s)
   | ref {a : ObjTy} : Nat → Value (.ref a)
   | none {a : ObjTy} : Value (.option a)
@@ -146,7 +147,12 @@ private def getFields {a : ObjTy} {as : List ObjTy} : Constructor a as → Value
 @[expose] public def Value.flag : Value .bool → Bool
   | .bool x => x
 
+/-- Forget the logical schema while retaining its exact outer tag and native contents. -/
+@[expose] public def snapshotData {s : Nbt.Schema} : Value (.snapshot s) → Value (.nbt (some s.tag))
+  | .snapshot value => .nbt value
+
 private def unary {a b : ObjTy} : UnaryOp a b → Value a → Value b
+  | .snapshotView => snapshotData
   | .not => fun x => .bool (!x.flag)
   | .neg => fun x => .i32 (-x.word)
 
@@ -212,7 +218,6 @@ private def recover {σ α : Type} (p h : Action σ α) : Action σ α where
     simp only [recoveryPost, PostCond.and, ExceptConds.and]
     change (_, _, fun _ => h.apply (p' ∧ₚ q'), _) = _
     rw [(h.conjunctive p' q').to_eq]
-    rfl
 
 private def escapePayload {a : ObjTy} (x : Local a) (e : EscapePayload) : Option (Value a) :=
   if h : e.kind = a then if (h ▸ e.key) = x then some (h ▸ e.value) else none else none
@@ -381,9 +386,9 @@ private def extend {σ : Type} {a : ObjTy} (ctx : Context σ) (n : Nat) (h : ctx
     next := n + 1
     locals := bindLocal ctx.locals (Local.fresh n) v
     fresh := fun b k hk => by
-      simp only [bindLocal, Local.fresh]
-      rw [if_neg (by omega : k ≠ n)]
-      exact ctx.fresh b k (Nat.le_trans h (Nat.le_trans (Nat.le_succ _) hk)) }
+      have different : k ≠ n := by omega
+      simpa [bindLocal, Local.fresh, different] using
+        ctx.fresh b k (Nat.le_trans h (Nat.le_trans (Nat.le_succ _) hk)) }
 
 @[simp] private theorem extend_next {σ : Type} {a : ObjTy} (ctx : Context σ) (n : Nat) (h : ctx.next ≤ n)
     (v : Value a) : (extend ctx n h v).next = n + 1 := by simp [extend, Context.next]
@@ -849,28 +854,41 @@ public theorem denote_mod {σ : Type} {r q : Region} {m : Model σ} {ctx : Conte
       | none => (Q.2.2.1 () s).down := by
   cases h : I32.modulo x y <;> simp [modulo, h, Satisfies] <;> rfl
 
-/-- The scheduler chooses among the modeled interference steps; all must establish the
-postcondition, and a resume must be possible. -/
+/-- Exact source rule for a suspension point. A model must allow at least one
+resumption and every such state must satisfy the continuation. -/
+public theorem suspension_iff {σ : Type} (forced : Bool) {m : Model σ} {ctx : Context σ}
+    {Q : PostCond (Value .unit) (Shape σ)} {s : σ} :
+    Satisfies (denote m ctx (if forced then Task.yield else Task.checkpoint)) Q s ↔
+      (∃ t, m.resume forced s t) ∧ ∀ t, m.resume forced s t → (Q.1 .unit t).down :=
+  private_decl% (by
+    constructor
+    · intro checked
+      have atPoint := checked ctx.next (Nat.le_refl _)
+      cases forced <;>
+        simp only [Bool.false_eq_true, ↓reduceIte, atSupply, Task.checkpoint, Task.yield,
+          perform, Prog.quote_make, Build.runFrom_pure, Tree.perform, interpret, primitive] at atPoint <;>
+        obtain ⟨⟨_, t, _, moved⟩, after⟩ := atPoint <;>
+        exact ⟨⟨t, moved⟩, fun u hu => after (.ok .unit) u ⟨rfl, hu⟩⟩
+    · rintro ⟨⟨t, moved⟩, after⟩ n _
+      cases forced <;>
+        simp only [Bool.false_eq_true, ↓reduceIte, atSupply, Task.checkpoint, Task.yield,
+          perform, Prog.quote_make, Build.runFrom_pure, Tree.perform, interpret, primitive] <;>
+        refine ⟨⟨.ok .unit, t, rfl, moved⟩, ?_⟩ <;>
+        rintro r u ⟨eq, hu⟩ <;> subst r <;> exact after u hu)
+
+/-- A checkpoint permits every modeled resumption. -/
 public theorem checkpoint_wp {σ : Type} {m : Model σ} {ctx : Context σ}
     {Q : PostCond (Value .unit) (Shape σ)} {s : σ}
     (existsResume : ∃ t, m.resume false s t) (stable : ∀ t, m.resume false s t → (Q.1 .unit t).down) :
     Satisfies (denote m ctx Task.checkpoint) Q s :=
-  private_decl% (by
-    intro n _
-    simp only [atSupply, Task.checkpoint, perform, Prog.quote_make, Build.runFrom_pure, Tree.perform, interpret, primitive]
-    refine ⟨by obtain ⟨t, h⟩ := existsResume; exact ⟨.ok .unit, t, rfl, h⟩, ?_⟩
-    rintro r t ⟨eq, h⟩; subst r; exact stable t h)
+  (suspension_iff false).mpr ⟨existsResume, stable⟩
 
 /-- Forced yield uses the same theorem with the forced-resumption relation. -/
 public theorem yield_wp {σ : Type} {m : Model σ} {ctx : Context σ}
     {Q : PostCond (Value .unit) (Shape σ)} {s : σ}
     (existsResume : ∃ t, m.resume true s t) (stable : ∀ t, m.resume true s t → (Q.1 .unit t).down) :
     Satisfies (denote m ctx Task.yield) Q s :=
-  private_decl% (by
-    intro n _
-    simp only [atSupply, Task.yield, perform, Prog.quote_make, Build.runFrom_pure, Tree.perform, interpret, primitive]
-    refine ⟨by obtain ⟨t, h⟩ := existsResume; exact ⟨.ok .unit, t, rfl, h⟩, ?_⟩
-    rintro r t ⟨eq, h⟩; subst r; exact stable t h)
+  (suspension_iff true).mpr ⟨existsResume, stable⟩
 
 /-- A postcondition for a block body, treating a return to this target like normal completion. -/
 public def onLeave {σ A : Type} {a : ObjTy} {r : Region} [Object A a]
@@ -1102,7 +1120,7 @@ public theorem Model.withDefinition_wp {σ : Type} {F : Type u} {sig : Signature
   obtain ⟨name, named, built⟩ := defined
   change Satisfies (installedCall m fuel recipe.compile ref vs) Q s
   rw [built]
-  simpa only [installedCall, Builder.quoteDefinition, named, dite_true, if_true] using quoted_body_wp m fuel name f vs spec)
+  simpa only [installedCall, Builder.quoteDefinition, named, dite_true, ite_true] using quoted_body_wp m fuel name f vs spec)
 
 private def namedKey {sig : Signature} (r : DeclRef sig) := match r.key with | .named n => n
 private def locate (defs : List McFunction.Internal.Recipe) (n : Lean.Name) : Option ElaboratedDef :=
@@ -1162,7 +1180,8 @@ public theorem Model.withDefinitions_succ_wp {σ : Type} {F : Type u} {sig : Sig
   unfold groupCall
   change locate defs (namedKey r) = some _ at member
   rw [member]
-  simpa only [Builder.quoteDefinition, dite_true] using quoted_body_wp (m.withDefinitions defs depth localDepth) localDepth (namedKey r) f vs spec)
+  simpa [Builder.quoteDefinition] using
+    quoted_body_wp (m.withDefinitions defs depth localDepth) localDepth (namedKey r) f vs spec)
 
 /-- Prove an indexed family of named contracts simultaneously by induction on group
 entries. The induction hypothesis covers every listed member, including siblings. -/
@@ -1200,7 +1219,7 @@ public theorem Model.withDefinition_closed_wp {σ A : Type} {g : Grade} {a : Obj
         simp [Builder.quoteDefinition, Tree.Def.build, Build.parameters, Build.freshArgs, Args.map]
   change Satisfies (installedCall m fuel recipe.compile ref .nil) Q s
   rw [built]
-  simp only [installedCall, named, dite_true, if_true, functionBody, bindArgs]
+  simp only [installedCall, named, dite_true, ite_true, functionBody, bindArgs]
   simpa only [Satisfies, atSupply, Context.empty, Context.depth, Context.recursion, Context.locals,
     Context.contents_wrap] using checked)
 

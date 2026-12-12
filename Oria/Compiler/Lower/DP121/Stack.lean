@@ -36,18 +36,20 @@ public structure Shape where
 public def Shape.needed (shape : Shape) : Bool :=
   shape.locals != 0 || shape.saved != 0 || shape.result != 0
 
-private def path (storage : ResourceId) (key : String) : StoragePath :=
-  ⟨storage, .key key⟩
+public def frame (workspace : Workspace) (depth : Int) (key : String) : StoragePath :=
+  let stack := workspace.field "stack"
+  { stack with path := (stack.path.at depth).field key }
 
-public def slot (storage : ResourceId) (frame : Frame) (part : Part) (index : Nat) : StoragePath :=
-  let depth : Int := match frame with | .current => -1 | .caller => -2
+public def slot (workspace : Workspace) (activation : Frame) (part : Part) (index : Nat) : StoragePath :=
+  let depth : Int := match activation with | .current => -1 | .caller => -2
   let key := match part with | .locals => "locals" | .saved => "saved" | .result => "result"
-  ⟨storage, ⟨.key ⟨"stack"⟩, [.index depth, .key ⟨key⟩, .index index]⟩⟩
+  let path := frame workspace depth key
+  { path with path := path.path.at index }
 
-public def place {k slots : Nat} (bank : Layout k) (storage : ResourceId) (frame : Frame) :
+public def place {k slots : Nat} (bank : Layout k) (workspace : Workspace) (frame : Frame) :
     RegAlloc.Loc k slots → Place
   | .reg r => .score bank.registers[r]
-  | .stack s => .storage (slot storage frame .locals s.val)
+  | .stack s => .storage (slot workspace frame .locals s.val)
 
 /-- All copies address one exact scalar leaf. -/
 public def move (copy : Transfer.Move Place) : Command .plain :=
@@ -70,21 +72,23 @@ public def parallel {k : Nat} (bank : Layout k) (copies : List (Transfer.Move Pl
     | .swap (.score a) (.score b) => pure (.scoreboard (.operation a .swap b))
     | .swap .. => throw Diagnostic.invalidParallelTransfer
 
-public def begin (storage : ResourceId) : List (Command .plain) :=
-  [.data (.setValue (path storage "stack") (nbt% []))]
+public def begin (workspace : Workspace) : List (Command .plain) :=
+  [.data (.setValue (workspace.field "stack") (nbt% []))]
 
-public def finish (storage : ResourceId) : List (Command .plain) :=
-  [.data (.remove (path storage "stack"))]
+public def finish (workspace : Workspace) : List (Command .plain) :=
+  [.data (.remove (workspace.field "stack"))]
 
-public def push (storage : ResourceId) (shape : Shape) (returnPC : Option Int32 := none) : Command .plain :=
+public def push (workspace : Workspace) (shape : Shape) (returnPC : Option Int32 := none) : Command .plain :=
   let words (n : Nat) := Array.replicate n (0 : Int32)
   let .compound fields := nbt% {
     locals: $(words shape.locals), saved: $(words shape.saved), result: $(words shape.result)}
   let fields := returnPC.elim fields fun pc => .cons ⟨"return"⟩ (.int pc) fields
-  .data (.appendValue (path storage "stack") (.compound fields))
+  .data (.appendValue (workspace.field "stack") (.compound fields))
 
-public def pop (storage : ResourceId) : List (Command .plain) :=
-  [.data (.remove (⟨storage, ⟨.key ⟨"stack"⟩, [.index (-1)]⟩⟩ : StoragePath))]
+public def pop (workspace : Workspace) : List (Command .plain) :=
+  let stack := workspace.field "stack"
+  let top : StoragePath := { stack with path := stack.path.at (-1) }
+  [.data (.remove top)]
 
 end Stack
 end Oria.Lower.DP121

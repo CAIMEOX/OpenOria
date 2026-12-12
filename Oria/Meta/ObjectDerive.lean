@@ -6,7 +6,9 @@ public import Lean.Elab.Deriving.Basic
 public import Lean.Elab.Deriving.Util
 public import Lean.EnvExtension
 import Lean.Meta.Tactic.Simp.Attr
+import Lean.Elab.ConfigEval
 import Oria.Meta.Quote
+import Oria.Meta.Registry
 import Qq.Macro
 import Qq.Typ
 import Oria.Verification
@@ -37,7 +39,7 @@ private instance : Inhabited ObjectEntry where
       schemaName := .anonymous }
 
 private initialize declarations : MapDeclarationExtension ObjectEntry ←
-  mkMapDeclarationExtension
+  mkMapDeclarationExtension (exportEntriesFn := exportCompilerEntries)
 
 /-- Look up a derived object across the current module or imported `.olean` files. -/
 public def find? (env : Environment) (typeName : Name) : Option ObjectEntry :=
@@ -55,6 +57,12 @@ public def projection? (env : Environment) (name : Name) : Option Name := do
   let .ctorInfo constructor ← env.find? info.ctorName | none
   let entry ← find? env constructor.induct
   entry.projections.lookup name
+
+/-- Use the source constructor's actual field telescope for builders, projections and
+pattern binders. The corresponding logical codes need not reconstruct the Lean types. -/
+public def fieldSources (ctor : Name) (params : Array Expr) : MetaM (Array Expr) := do
+  let type ← Meta.inferType (mkAppN (mkConst ctor) params)
+  Meta.forallTelescopeReducing type fun fields _ => fields.mapM Meta.inferType
 
 private def insert
     (env : Environment) (typeName : Name) (entry : ObjectEntry) : Environment :=
@@ -162,6 +170,11 @@ private def checkRegular
   unless args == expected do
     throwError "Oria.Object rejects non-regular recursion for {.ofConstName typeName}"
 
+-- Schema is a nested inductive; the standard config evaluator's native fallback
+-- extracts a closed candidate, which is then checked against the source schema.
+open scoped Lean.Elab.ConfigEval
+local derive_eval_expr_instance_using_meta_eval Nbt.Schema
+
 private partial def templateOf
     (env : Environment)
     (typeName : Name)
@@ -177,6 +190,13 @@ private partial def templateOf
       dependentField type
   if let some primitive := primitive? type then
     return primitive.template
+  if type.isAppOfArity ``Nbt.Snapshot 2 then
+    let [host, repr] := type.getAppArgs.toList | unsupportedField type
+    let code := mkApp2 (mkConst ``Nbt.Repr.schema) host repr
+    if code.hasFVar || code.hasMVar then unsupportedField type
+    let schema : Nbt.Schema ← Lean.Elab.ConfigEval.evalExpr code
+    unless ← isDefEq code (toExpr schema) do unsupportedField type
+    return .snapshot schema
   if type.isAppOfArity ``Nbt.Data 1 then
     let tag ← whnf type.getAppArgs[0]!
     if tag.isAppOfArity ``_root_.Option.none 1 then return .nbt none
@@ -276,6 +296,7 @@ private def validate
 private partial def templateCodeTerm
     (codes : Array Ident) : TypeTemplate → TermElabM Term
   | .param index => pure codes[index]!
+  | .snapshot schema => pure (Syntax.mkCApp ``ObjTy.snapshot #[quote schema])
   | .nbt tag => pure (Syntax.mkCApp ``ObjTy.nbt #[quoteNbtTag tag])
   | .app name args => do
       let args ← args.toArray.mapM (templateCodeTerm codes)
@@ -335,14 +356,6 @@ private def objectCommands
       { id := $ownerId:term, constructors := [$schemaConstructors,*], repr := $repr })
   return #[idCommand, codeCommand, schemaCommand]
 
-private partial def sourceTemplateExpr
-    (params : Array Expr) : TypeTemplate → TermElabM Expr
-  | .param index => pure params[index]!
-  | .nbt tag => mkAppM ``Nbt.Data #[toExpr tag]
-  | .app name args => do
-      let args ← args.attach.mapM fun arg => sourceTemplateExpr params arg.val
-      mkAppM name args.toArray
-
 private def listExpr (values : Array Expr) : Expr :=
   let alpha := Lean.mkConst ``ObjTy
   values.foldr (init := mkApp (mkConst ``List.nil [Level.zero]) alpha) fun value rest =>
@@ -351,6 +364,7 @@ private def listExpr (values : Array Expr) : Expr :=
 private def codeTemplateExpr
     (codes : Array Expr) : TypeTemplate → Expr
   | .param index => codes[index]!
+  | .snapshot schema => mkApp (mkConst ``ObjTy.snapshot) (toExpr schema)
   | .nbt tag => mkApp (mkConst ``ObjTy.nbt) (toExpr tag)
   | .app name args =>
       let values := args.attach.map (fun arg => codeTemplateExpr codes arg.val) |>.toArray
@@ -444,6 +458,7 @@ private def addConstructor
       let owner := mkApp2 (mkConst ``TypeId.mk) (toExpr summary.typeName) (listExpr codes)
       let code := mkApp (mkConst ``ObjTy.data) owner
       let object ← synthInstance (objectTypeExpr source code)
+      let fieldSources ← ObjectRegistry.fieldSources constructor.name sources
       let rec addFields
           (fields : List Field)
           (values codes' all : Array Expr)
@@ -452,7 +467,7 @@ private def addConstructor
         match fields with
         | [] => k values codes' all
         | field :: rest =>
-          let fieldSource ← sourceTemplateExpr sources field.source
+          let some fieldSource := fieldSources[values.size]? | throwError "missing source constructor field"
           let fieldCode := codeTemplateExpr codes field.source
           let fieldObject ← synthInstance (objectTypeExpr fieldSource fieldCode)
           let fieldType := mkAppN (mkConst ``Val)
@@ -524,7 +539,6 @@ private def addProjections (summary : Summary) : CommandElabM Unit := do
   let some constructor := summary.constructors[0]? | return
   for i in [:info.fieldNames.size] do
     let fieldName := info.fieldNames[i]!
-    let some field := constructor.fields[i]? | throwError "record field metadata does not match its constructor"
     let name := projectionName summary.typeName fieldName
     let (type, value, specType, specProof) ← liftTermElabM <|
       withObjectParams summary.params.toList fun sources codes _ allParams => do
@@ -539,7 +553,8 @@ private def addProjections (summary : Summary) : CommandElabM Unit := do
         let bound ← mkDecideProof q($n < List.length $fields)
         have bound : Q($n < List.length $fields) := bound
         have index : Q(Fin (List.length $fields)) := q(⟨$n, $bound⟩)
-        let fieldSource ← sourceTemplateExpr sources field.source
+        let some fieldSource := (← ObjectRegistry.fieldSources constructor.name sources)[i]?
+          | throwError "missing source record field"
         let fieldCode := fieldCodes[i]!
         let fieldObject ← synthInstance (objectTypeExpr fieldSource fieldCode)
         have ctorName : Q(Name) := toExpr constructor.name
@@ -568,15 +583,13 @@ private def addProjections (summary : Summary) : CommandElabM Unit := do
         name, levelParams := [], type, value, hints := .regular 1, safety := .safe
       }) (logCompileErrors := true)
     installEquation (name ++ `observe) specType specProof
-    let some field := getFieldInfo? (← getEnv) summary.typeName fieldName | return
-    modifyEnv fun env =>
-      match ObjectRegistry.find? env summary.typeName with
-      | none => env
-      | some entry => ObjectRegistry.insert env summary.typeName
-          { entry with projections := entry.projections ++ [(field.projFn, name)] }
 
-private def makeEntry (summary : Summary) : ObjectRegistry.ObjectEntry :=
+private def makeEntry (env : Environment) (summary : Summary) : ObjectRegistry.ObjectEntry :=
   let names := generatedNames summary.typeName
+  let projections := (getStructureInfo? env summary.typeName).toList.flatMap fun info =>
+    info.fieldNames.toList.filterMap fun name =>
+      (getFieldInfo? env summary.typeName name).map fun field =>
+        (field.projFn, projectionName summary.typeName name)
   { declaration :=
       { name := summary.typeName
         params := summary.params.size
@@ -590,7 +603,8 @@ private def makeEntry (summary : Summary) : ObjectRegistry.ObjectEntry :=
     objectName := names.object
     schemaName := names.schema
     builders := summary.constructors.toList.map fun ctor =>
-      (ctor.name, constructorBuilderName summary.typeName ctor.name) }
+      (ctor.name, constructorBuilderName summary.typeName ctor.name)
+    projections }
 
 private def ensureFresh (summary : Summary) : CommandElabM Unit := do
   let env ← getEnv
@@ -627,7 +641,7 @@ private def deriveObject (typeNames : Array Name) : CommandElabM Bool := do
     commands := commands ++ generated
   elabCommand (mkNullNode commands)
   modifyEnv fun env => summaries.foldl (fun env summary =>
-    ObjectRegistry.insert env summary.typeName (makeEntry summary)) env
+    ObjectRegistry.insert env summary.typeName (makeEntry env summary)) env
   for summary in summaries do
     addObjectInstance summary
   for summary in summaries do

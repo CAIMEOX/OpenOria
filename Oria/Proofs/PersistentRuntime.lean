@@ -24,7 +24,7 @@ private def hasFunction
   | .ok functions => functions.any fun function =>
       match function with
       | ⟨_, definition⟩ =>
-          definition.ref.id.path.render == "__oria/persistent/" ++ suffix
+          definition.ref.id.path.render == "zz_oria/persistent/" ++ suffix
 
 private def hasBodyText
     (suffix text : String)
@@ -33,7 +33,7 @@ private def hasBodyText
   | .error _ => false
   | .ok functions => functions.any fun function =>
       let definition := function.2
-      definition.ref.id.path.render == "__oria/persistent/" ++ suffix &&
+      definition.ref.id.path.render == "zz_oria/persistent/" ++ suffix &&
         (definition.body.pretty 120).contains text
 
 private def hasNoBodyText
@@ -66,11 +66,11 @@ private def generatedCallsClosed : Bool :=
 #guard hasFunction "stamp" (Lower.DP121.Persistent.Runtime.generate config)
 #guard hasBodyText "allocate/free" "#p_result"
     (Lower.DP121.Persistent.Runtime.generate config)
-#guard hasNoBodyText "allocate/free" "run function test:__oria/persistent/read"
+#guard hasNoBodyText "allocate/free" "run function test:zz_oria/persistent/read"
     (Lower.DP121.Persistent.Runtime.generate config)
-#guard hasNoBodyText "allocate/free" "run function test:__oria/persistent/replace"
+#guard hasNoBodyText "allocate/free" "run function test:zz_oria/persistent/replace"
     (Lower.DP121.Persistent.Runtime.generate config)
-#guard hasNoBodyText "allocate/free" "run function test:__oria/persistent/next"
+#guard hasNoBodyText "allocate/free" "run function test:zz_oria/persistent/next"
     (Lower.DP121.Persistent.Runtime.generate config)
 #guard hasBodyText "allocate/append" "2147483647"
     (Lower.DP121.Persistent.Runtime.generate config)

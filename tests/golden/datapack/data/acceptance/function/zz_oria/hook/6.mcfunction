@@ -1,0 +1,4 @@
+execute if score #phase acceptance.oria matches 1.. run return fail
+scoreboard players set #phase acceptance.oria 1
+function acceptance:zz_oria/m5/b0
+scoreboard players set #phase acceptance.oria 0

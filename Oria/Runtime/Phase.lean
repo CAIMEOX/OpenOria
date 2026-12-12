@@ -13,21 +13,21 @@ public inductive Phase where
 public theorem Phase.active_code (p : Phase) : 1 ≤ p.code ↔ p ≠ .idle := by
   cases p <;> decide
 
-/-- A parked task owns a separate arena, retained until completion or cancellation. -/
+/-- Every occupied slot owns an arena, retained until its task retires. -/
 public structure State where
   phase : Phase
-  taskLive : Bool
+  liveTasks : Nat
   deriving DecidableEq
 
 /-- Collection requires quiescence of both ordinary execution and parked tasks. -/
 @[expose] public def State.CanEnter (s : State) (next : Phase) : Prop :=
-  s.phase = .idle ∧ next ≠ .idle ∧ (next = .collect → s.taskLive = false)
+  s.phase = .idle ∧ next ≠ .idle ∧ (next = .collect → s.liveTasks = 0)
 
 public theorem State.enter_requires_idle {s : State} {next : Phase}
     (h : s.CanEnter next) : s.phase = .idle := h.1
 
 public theorem State.collection_requires_quiescence {s : State}
-    (h : s.CanEnter .collect) : s.phase = .idle ∧ s.taskLive = false :=
+    (h : s.CanEnter .collect) : s.phase = .idle ∧ s.liveTasks = 0 :=
   ⟨h.1, h.2.2 rfl⟩
 
 public theorem State.active_excludes_entry {s : State} {next : Phase}

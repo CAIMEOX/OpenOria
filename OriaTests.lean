@@ -5,6 +5,7 @@ import Oria.Examples.MergeSort
 import Oria.Examples.Elaboration
 import Oria.Proofs.Elaboration
 import Oria.Proofs.LanguageExample
+import Oria.Proofs.DatapackVerification
 import Oria.Proofs.Records
 import Oria.Proofs.StdScoreboardTrigger
 import Oria.Proofs.Fixtures.ScoreboardRuntime
@@ -21,6 +22,8 @@ import Oria.Proofs.Recursion
 import Oria.Proofs.DynamicPaths
 import Oria.Proofs.RuntimeNbt
 import Oria.Proofs.TypedNbt
+import Oria.Proofs.StdNbtArray
+import Oria.Proofs.Fixtures.SnapshotOptimization
 import Oria.Proofs.GlobalNbt
 import Oria.Proofs.StringLiterals
 import Oria.Proofs.CommandRequirements
@@ -34,6 +37,7 @@ import Oria.Proofs.ClosedProgram
 import Oria.Proofs.Compiler
 import Oria.Proofs.ContFormat
 import Oria.Proofs.ContOptimize
+import Oria.Proofs.Inline
 import Oria.Proofs.Fixtures.Tasks
 import Oria.Proofs.Fixtures.ScoreTables
 import Oria.Proofs.TaskBudget
@@ -53,6 +57,7 @@ import Oria.Proofs.DP121Semantics
 import Oria.Proofs.DP121Lower
 import Oria.Proofs.DP121ProgramLower
 import Oria.Proofs.DP121Calls
+import Oria.Proofs.DP121Optimization
 import Oria.Proofs.Transfers
 import Oria.Proofs.Liveness
 import Oria.Proofs.RegisterAllocation
@@ -66,6 +71,7 @@ import Oria.Proofs.MemoryLocations
 import Oria.Proofs.Fixtures.RegisterRuntime
 import Oria.Proofs.Region
 import Oria.Proofs.Persistent
+import Oria.Proofs.Nbt.RootSchema
 import Oria.Proofs.PersistentLayout
 import Oria.Proofs.PersistentAddress
 import Oria.Proofs.PersistentPromotion

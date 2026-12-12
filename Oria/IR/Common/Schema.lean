@@ -8,6 +8,7 @@ namespace Oria
 public inductive TypeTemplate where
   | param (index : Nat)
   | nbt (tag : Option Nbt.Tag)
+  | snapshot (schema : Nbt.Schema)
   | app (name : Lean.Name) (args : List TypeTemplate)
   deriving BEq, Repr
 
@@ -17,6 +18,7 @@ namespace TypeTemplate
 public def instantiate (params : Array ObjTy) : TypeTemplate → Option ObjTy
   | .param i => params[i]?
   | .nbt tag => some (.nbt tag)
+  | .snapshot s => some (.snapshot s)
   | .app name args => do
       let args ← args.attach.mapM fun a => instantiate params a.val
       match name, args with

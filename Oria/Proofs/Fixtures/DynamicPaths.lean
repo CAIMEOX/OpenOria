@@ -16,23 +16,23 @@ private def grade : Grade := ⟨Req.none,
 
 @[mcfunction]
 public def read (i j : Val Int32) : Prog (Data.grade store) Int32 :=
-  let path : Nbt.Path Scalar (Nbt.Value .compound) := ((Nbt.Path.key "matrix").at (.dynamic i)).at (.dynamic j)
+  let path : Nbt.Query := ((Nbt.Path.key "matrix").at (.dynamic i)).at (.dynamic j)
   Data.get store (some path)
 
 @[mcfunction]
 public def copy (src dst : Val Int32) : Prog (Data.grade store) Int32 := do
-  let source : Nbt.Path Scalar (Nbt.Value .compound) := (Nbt.Path.key "slots").at (.dynamic src)
-  let into : Nbt.Path Scalar (Nbt.Value .compound) := (Nbt.Path.key "slots").at (.dynamic dst)
+  let source : Nbt.Query := (Nbt.Path.key "slots").at (.dynamic src)
+  let into : Nbt.Query := (Nbt.Path.key "slots").at (.dynamic dst)
   Data.modify store into .set (.from store (some source))
 
 @[mcfunction]
 public def write (i value : Val Int32) : Prog (Data.grade store) Int32 := do
-  let path : Nbt.Path Scalar (Nbt.Value .compound) := ((Nbt.Path.key "slots").at (.dynamic i)).field "two words"
+  let path : Nbt.Query := ((Nbt.Path.key "slots").at (.dynamic i)).field "two words"
   Data.modify store path .set (.value (.hole .i32 value))
 
 @[mcfunction]
 public def constant : Prog (Data.grade store) Int32 :=
-  let path : Nbt.Path Scalar (Nbt.Value .compound) :=
+  let path : Nbt.Query :=
     ((Nbt.Path.key "matrix").at (.dynamic (1 : Val Int32))).at (.static 1)
   Data.get store (some path)
 
@@ -57,7 +57,7 @@ private def logic : Prog grade Int32 := do
   write.call j (42 : Val Int32)
   Scoreboard.set (.named "#continued") objective (.static 0)
   missing.call.ignore
-  let path : Nbt.Path Scalar (Nbt.Value .compound) := ((Nbt.Path.key "slots").at (.dynamic j)).field "two words"
+  let path : Nbt.Query := ((Nbt.Path.key "slots").at (.dynamic j)).field "two words"
   Execute.forEach [.when (.data store path)]
     (Scoreboard.set (.named "#exists") objective (.static 1))
   return 0

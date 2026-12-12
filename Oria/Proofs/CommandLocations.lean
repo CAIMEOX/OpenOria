@@ -11,7 +11,7 @@ open Oria Oria.Lower.DP121 Oria.Target.DP121
 
 private def check : Except Diagnostic Bool := do
   let bank ← Layout.allocate (.ofString "command.oria") 0
-  let target := Stack.slot (.ofString "command:runtime") .current .locals 0
+  let target := Stack.slot ⟨.ofString "command:runtime", none⟩ .current .locals 0
   let captured ← Command.capture bank #v[some (.storage target), none]
     ⟨[.scoreboard (.get bank.scratch[0])], []⟩
   let [.store .success (.score flag) (.scoreboard (.get source)),

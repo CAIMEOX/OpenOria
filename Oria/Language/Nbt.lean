@@ -18,69 +18,41 @@ public def ofI32 (value : Val Int32) : Prog .pure (Data (some .int)) :=
 public def forget {t : Option Tag} {r : Region} (value : Val (Data t) r) : Prog .pure Data r :=
   perform (.memory (.nbt (.forget (t := t))) (.cons (reveal value) .nil))
 
-/-- Native scaled numeric read at scale 1. Non-numeric values fail; fractions are floored. -/
-public def toI32 {t : Option Tag} {r : Region} (value : Val (Data t) r) : Prog .failure Int32 :=
-  perform (.memory (.nbt (.number (t := t))) (.cons (reveal value) .nil))
-
 /-- Use Minecraft's native function-macro serialization. Strings expand as raw text;
 numeric formatting follows the server, while collections and compounds expand as SNBT.
 Use native value copying when the tag and exact numeric contents must be preserved. -/
 @[expose] public def native {t : Option Tag} {r : Region} (value : Val (Data t) r) : Command.Fragment EncodedVal :=
   .hole (.nativeNbt (t := t)) (value : EncodedVal (.nbt t))
 
-private def externalGrade (target : Command.Fragment EncodedVal)
-    (path : Option (Command.Fragment EncodedVal)) : Grade :=
-  ⟨target.requirements ||| (path.map (·.requirements)).getD Req.none,
-    Eff.world ||| Eff.scoreboardRead ||| Eff.random ||| Eff.failure⟩
+private def readExternal {r} (mode : IR.Nbt.ReadMode) (target : IR.Nbt.Target EncodedVal r)
+    (path : Option (IR.Nbt.Query EncodedVal)) : Prog (IR.Nbt.externalGrade r) (Data mode.tag) :=
+  let root := target.capture
+  let query := IR.Nbt.Operands.option IR.Nbt.Query.capture path
+  let vals := root.values.append query.values
+  let t := root.build (.appendLeft Unit _ _)
+  let p := query.build (.appendRight Unit _ _)
+  perform (.memory (.nbt (.read mode (.external t p))) (vals.map revealEncoded))
 
-/-- Library seam for native world selections; operands are abstracted once before Tree. -/
-private def readExternal (mode : IR.Nbt.ReadMode) (target : Command.Fragment EncodedVal)
-    (path : Option (Command.Fragment EncodedVal)) :
-    Prog (externalGrade target path) (Data mode.tag) :=
-  match IR.Nbt.abstractFragment (target.append (path.getD .empty)) with
-  | ⟨_, fragment, values⟩ =>
-      let target' := { fragment with
-        segments := fragment.segments.take target.segments.length
-        requirements := target.requirements }
-      let path' := path.map fun p => { fragment with
-        segments := fragment.segments.drop target.segments.length
-        requirements := p.requirements }
-      have h : (IR.Nbt.Op.read mode (.external target' path')).grade = externalGrade target path := by
-        cases path <;> rfl
-      h ▸ perform (.memory (.nbt (.read mode (.external target' path')))
-        (values.map revealEncoded))
-
-/-- Query an immutable value. The suffix is command syntax including a leading dot for fields. -/
 private def readValue {t : Option Tag} {r : Region} (mode : IR.Nbt.ReadMode) (value : Val (Data t) r)
-    (path : Option (Command.Fragment EncodedVal)) :
-    Prog ⟨(path.map (·.requirements)).getD Req.none, Eff.failure⟩ (Data mode.tag) :=
-  match IR.Nbt.abstractFragment (path.getD .empty) with
-  | ⟨_, fragment, values⟩ =>
-      let path' := path.map fun p =>
-        { fragment.map (fun x => x.weaken (.nbt t)) with requirements := p.requirements }
-      have h : (IR.Nbt.Op.read mode (.value (t := t) .head path')).grade =
-          ⟨(path.map (·.requirements)).getD Req.none, Eff.failure⟩ := by
-        cases path <;> rfl
-      h ▸ perform (.memory (.nbt (.read mode (.value (t := t) .head path')))
-        (.cons (reveal value) (values.map revealEncoded)))
+    (path : Option (IR.Nbt.Query EncodedVal)) : Prog .failure (Data mode.tag) :=
+  let p := IR.Nbt.Operands.option IR.Nbt.Query.capture path
+  let suffix := p.build ((Scope.Renaming.id Unit p.types).weaken (ObjTy.nbt t))
+  perform (.memory (.nbt (.read mode (.value (t := t) (.head (Γ := p.types)) suffix))) (.cons (reveal value) (p.values.map revealEncoded)))
 
-/-- Copy a runtime NBT value to a world location using native `set from`. -/
-private def writeExternal {t : Option Tag} {r : Region} (target path : Command.Fragment EncodedVal)
-    (value : Val (Data t) r) :
-    Prog (externalGrade target (some path)) Int32 :=
-  match IR.Nbt.abstractFragment (target.append path) with
-  | ⟨_, fragment, values⟩ =>
-      let fragment := fragment.map (fun x => x.weaken (.nbt t))
-      let target' := { fragment with
-        segments := fragment.segments.take target.segments.length
-        requirements := target.requirements }
-      let path' := { fragment with
-        segments := fragment.segments.drop target.segments.length
-        requirements := path.requirements }
-      have h : (IR.Nbt.Op.write (t := t) (.ofFragment target') path' .head).grade =
-          externalGrade target (some path) := by
-        simp [IR.Nbt.Op.grade, externalGrade, target', path']
-      h ▸ perform (.memory (.nbt (.write (t := t) (.ofFragment target') path' .head))
-        (.cons (reveal value) (values.map revealEncoded)))
+@[inline] private def measureValue {t : Option Tag} {r : Region} (value : Val (Data t) r)
+    (path : Option (IR.Nbt.Query EncodedVal)) (numeric : Bool) : Prog .failure Int32 :=
+  let p := IR.Nbt.Operands.option IR.Nbt.Query.capture path
+  let suffix := p.build ((Scope.Renaming.id Unit p.types).weaken (ObjTy.nbt t))
+  perform (.memory (.nbt (.inspectValue (t := t) (.head (Γ := p.types)) suffix numeric)) (.cons (reveal value) (p.values.map revealEncoded)))
+
+/-- Native scale-one conversion of a numeric root; reads the pointed-to value directly. -/
+public def toI32 {t : Option Tag} {r : Region} (value : Val (Data t) r) : Prog .failure Int32 :=
+  measureValue value none true
+
+private def writeExternal {t : Option Tag} {r : Region} {req} (target : IR.Nbt.Target EncodedVal req)
+    (path : IR.Nbt.Query EncodedVal) (value : Val (Data t) r) : Prog (IR.Nbt.externalGrade req) Int32 :=
+  let write : IR.Nbt.Operands EncodedVal (fun as => IR.Nbt.Target (IR.Nbt.V as) req × IR.Nbt.Query (IR.Nbt.V as)) := IR.Nbt.Operands.zipWith (fun t p => (t,p)) target.capture path.capture
+  let (tgt, suffix) := write.build ((Scope.Renaming.id Unit write.types).weaken (ObjTy.nbt t))
+  perform (.memory (.nbt (.write (t := t) tgt suffix (.head (Γ := write.types)))) (.cons (reveal value) (write.values.map revealEncoded)))
 
 end Oria.Nbt

@@ -52,6 +52,10 @@ private def contents (path : String) : Option String :=
 @[datapack]
 def emptyPack : Spec := build { ns := .ofString "empty" } (pure ())
 
-#guard emptyPack.artifact.files.size == 3
+#guard emptyPack.artifact.files.map (·.path.toString) == #[
+  "data/empty/function/zz_oria/load.mcfunction",
+  "data/empty/function/zz_oria/load/retire-direct.mcfunction",
+  "data/minecraft/tags/function/load.json",
+  "pack.mcmeta"]
 
 end Oria.Proofs.Datapack

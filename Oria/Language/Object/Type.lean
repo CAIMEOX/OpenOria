@@ -33,6 +33,8 @@ public instance : Object Int32 .i32 := makeObject
 
 public instance {t : Option Nbt.Tag} : Object (Nbt.Data t) (.nbt t) := makeObject
 
+public instance {a : Type} [r : Nbt.Repr a] : Object (Nbt.Snapshot a) (.snapshot r.schema) := makeObject
+
 public instance {a : Type} [r : Nbt.Repr a] : Object (Nbt.Ref a) (.nbtRef r.schema) := makeObject
 
 public instance {A : Type} {code : ObjTy} [Object A code] : Object (Option A) (.option code) := makeObject

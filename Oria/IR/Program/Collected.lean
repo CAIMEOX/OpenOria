@@ -44,7 +44,7 @@ public def schemaPresent (candidate : CollectionCandidate) (id : TypeId) : Bool 
   candidate.schemas.any fun schema => schema.id == id
 
 public def typePresent (candidate : CollectionCandidate) : ObjTy → Bool
-  | .unit | .bool | .i32 | .nbt _ | .nbtRef _ => true
+  | .unit | .bool | .i32 | .nbt _ | .snapshot _ | .nbtRef _ => true
   | .option element | .ref element => typePresent candidate element
   | .data id => schemaPresent candidate id
 

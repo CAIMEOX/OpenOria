@@ -30,6 +30,12 @@ public theorem Global.init_ref {a : Type} [r : Repr a] (storage : Datapack.Resou
     (Global.init storage path initial fields).definition.ref = ⟨storage, path, r.schema, fields⟩ :=
   private_decl% (by simp [Global.init, Global.definition, IR.Nbt.GlobalDecl.ref, Sealed.get_mk])
 
+/-- The declaration retains the host encoding until Minecraft materializes it. -/
+@[simp] public theorem Global.init_initial {a : Type} [r : Repr a] (storage : Datapack.ResourcePath) (path : Path)
+    (v : a) (fields : IR.Nbt.FieldPath path) :
+    (Global.init storage path v fields).definition.initial = @ToNbt.toNbt a r.toToNbt v :=
+  private_decl% (by simp [Global.init, Global.definition, IR.Nbt.GlobalDecl.initial, Sealed.get_mk])
+
 /-- The declared initial contents satisfy their source codec's round-trip law. -/
 public theorem Global.init_decodes {a : Type} [r : Repr a] (storage : Datapack.ResourcePath) (path : Path)
     (initial : a) (fields : IR.Nbt.FieldPath path) :

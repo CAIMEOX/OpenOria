@@ -6,7 +6,7 @@ package oria where
   version := v!"1.0.0"
 
 require Qq from git
-  "https://github.com/leanprover-community/quote4.git" @ "v4.31.0-rc2"
+  "https://github.com/leanprover-community/quote4.git" @ "v4.36.0-rc2"
 
 @[default_target]
 lean_lib Oria where
@@ -22,7 +22,7 @@ private inductive PackFacet where | directory | zip | report
 
 private def datapackJob (mod : Lake.Module) (facet : PackFacet) : FetchM (Job FilePath) := do
   let tool ← «oria-export».fetch
-  let source ← mod.leanArts.fetch
+  let source ← mod.irArts.fetch
   let directory := match facet with | .zip => "datapack-zips" | .directory => "datapacks" | .report => "datapack-reports"
   let destination := mod.pkg.buildDir / directory / mod.name.toString
   let inventory := destination / "manifest.json"

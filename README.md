@@ -40,7 +40,7 @@ open Oria Oria.Std Oria.Datapack
 def announce : Prog (Tellraw.grade .all).handled Unit :=
   (Tellraw.text .all "Hello from Oria!").ignore
 
-@[datapack]
+@[datapack_spec]
 def game : Spec := build {ns := "hello"} do
   onLoad announce.ref
   entry "hello" announce.ref
@@ -60,11 +60,12 @@ For a single-file release, run `lake build :datapackZip` and install
 `.lake/build/datapack-zips/Game/Game.game.zip`.
 Reload the world, then run `/function hello:hello`.
 
-`@[mcfunction]` defines an object function. `@[datapack]` collects its reachable
-dependencies and produces the pack. Named calls use `f.call`; ordinary Lean calls
-expand code during construction. `Val A` describes a runtime value, and `Prog g A`
-describes a computation; `g` records its effects and required command context. Here, `ignore`
-allows an empty player selection to complete normally.
+`@[mcfunction]` defines an object function. `@[datapack_spec]` registers a pack
+description. Lake's datapack facet collects its reachable definitions and produces
+the pack. Named calls use `f.call`. Ordinary Lean calls expand code during construction.
+`Val A` describes a runtime value, and `Prog g A` describes a computation whose grade
+`g` records its effects and required command context. Here, `ignore` allows an empty
+player selection to complete normally.
 
 The [Lake guide](docs/lake-datapacks.md) covers dependency configuration, module selection,
 and incremental exports. The [datapack builder](docs/datapack-builder.md) covers entries,

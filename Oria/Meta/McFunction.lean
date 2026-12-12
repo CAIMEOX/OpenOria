@@ -7,6 +7,7 @@ public import Oria.Meta.Objects
 public import Oria.IR.Tree.Dependencies
 public import Oria.Verification
 import Lean.Meta.Tactic.Simp.Attr
+import Oria.Meta.Registry
 meta import all Oria.Meta.McFunction.Eval
 meta import all Oria.Language.Builder
 meta import all Oria.Verification
@@ -34,7 +35,7 @@ private instance : Inhabited Entry where
       elaborated := none }
 
 private initialize declarations : MapDeclarationExtension Entry ←
-  mkMapDeclarationExtension
+  mkMapDeclarationExtension (exportEntriesFn := exportCompilerEntries)
 
 public def find? (env : Environment) (decl : Name) : Option Entry :=
   declarations.find? env decl

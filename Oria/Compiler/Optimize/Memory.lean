@@ -33,16 +33,17 @@ private def known {Γ : List ObjTy} (facts : Facts Γ) (loc : Location Γ)
 
 private def checkedPath {Γ as : List ObjTy} (facts : Facts Γ) (loc : Location Γ)
     (path : IR.Nbt.Path (Scope.Var Unit as .i32)) : IR.Nbt.Path (Scope.Var Unit as .i32) :=
-  if facts.any (fun f => f.location.same loc) then { path with check := .available } else path
+  {path with check := if facts.any (fun f => f.location.same loc) then .available else path.check}
 
 /-- Retain facts only for separated address spaces or path footprints. -/
 private def invalidate {Γ : List ObjTy} (facts : Facts Γ) (loc : Location Γ) : Facts Γ :=
   facts.filter fun f => f.location.separate loc
 
 private def writeValue {Γ as : List ObjTy} (args : Args (Atom Γ) as) :
-    IR.Nbt.Write (Scope.Var Unit as .i32) → Option (Bool × Atom Γ .i32)
+    IR.Nbt.Write (IR.Nbt.V as) → Option (Bool × Atom Γ .i32)
   | .i32 value => some (true, value.lookup args)
   | .literal ⟨.int, .int value⟩ => some (true, .i32 value)
+  | .literal ⟨.list, .list .nil⟩ => some (false, .i32 0)
   | _ => none
 
 private structure Step (Γ : List ObjTy) (g : Grade) (a : ObjTy) where
@@ -56,8 +57,15 @@ private def preserve {Γ : List ObjTy} {g : Grade} {a : ObjTy}
   ⟨op, facts, enter facts [a], none⟩
 
 private def independent {as : List ObjTy} {a : ObjTy} : IR.Nbt.Op as a → Bool
-  | .newRef .. | .inspectValue .. | .literal .. | .integer | .forget | .number => true
+  | .newRef .. | .inspectValue .. | .read _ (.value ..) | .queryRef .. | .literal .. | .integer | .forget => true
   | _ => false
+
+/-- A native edit invalidates the destination's footprint. For list resizing the
+footprint is the whole list, including indices that may shift or change sign-relative meaning. -/
+private def edited {Γ as : List ObjTy} (facts : Facts Γ) (op : IR.Nbt.Op as .unit) (args : Args (Atom Γ) as)
+    (loc : Location Γ) (value : Option (Bool × Atom Γ .i32) := none) : Step Γ op.grade .unit :=
+  let failed := invalidate facts loc
+  ⟨.memory (.nbt op) args, failed, enter (establish failed loc value) [.unit], none⟩
 
 private def nbtStep {Γ as : List ObjTy} {a : ObjTy} (facts : Facts Γ) :
     (op : IR.Nbt.Op as a) → Args (Atom Γ) as → Step Γ op.grade a
@@ -67,28 +75,21 @@ private def nbtStep {Γ as : List ObjTy} {a : ObjTy} (facts : Facts Γ) :
       let next := establish (enter facts [.i32])
         (loc.rename ((Scope.Renaming.id Unit Γ).weaken .i32)) (some (numeric, .local .head))
       ⟨.memory (.nbt (.inspectRef root path numeric)) args, facts, next, known facts loc numeric⟩
-  | .putRef root path value append, args =>
-      let loc := Location.ofPath args root path
-      let failed := invalidate facts loc
-      let next := establish failed loc (if append then none else writeValue args value)
-      ⟨.memory (.nbt (.putRef root path value append)) args, failed, enter next [.unit], none⟩
-  | .clearRef root path, args =>
-      let loc := Location.ofPath args root path
-      let failed := invalidate facts loc
-      let next := establish failed loc (some (false, .i32 0))
-      ⟨.memory (.nbt (.clearRef root path)) args, failed, enter next [.unit], none⟩
-  | .copyRef dst path src selected append, args =>
-      let loc := Location.ofPath args dst path
+  | .putRef root path value how, args =>
+      edited facts (.putRef root path value how) args (Location.ofPath args root path)
+        (if how == .set then writeValue args value else none)
+  | .copyRef dst path src selected how, args =>
       let source := Location.ofPath args src selected
-      let failed := invalidate facts loc
-      let value := if append then none else (known facts source true).map (true, ·)
-      let next := establish failed loc value
-      ⟨.memory (.nbt (.copyRef dst path src selected append)) args, failed, enter next [.unit], none⟩
+      let value := if how == .set then (known facts source true).map (true, ·) else none
+      edited facts (.copyRef dst path src selected how) args (Location.ofPath args dst path) value
+  | .removeRef root array i, args => edited facts (.removeRef root array i) args (Location.ofPath args root array)
+  | .sliceRef dst path src selected slice, args =>
+      edited facts (.sliceRef dst path src selected slice) args (Location.ofPath args dst path)
   | .read mode (.reference root path), args =>
       let loc := Location.ofPath args root path
       let path := checkedPath facts loc path
       let next := if mode == .one then establish facts loc else facts
-      ⟨.memory (.nbt (.read mode (.reference root path))) args, facts, enter next [.nbt mode.tag], none⟩
+      ⟨.memory (.nbt (.read mode (.reference root path))) args, facts, enter next [_], none⟩
   | op, args => preserve (if independent op then facts else []) (.memory (.nbt op) args)
 
 private def memoryStep {Γ as : List ObjTy} {g : Grade} {a : ObjTy} (facts : Facts Γ) :

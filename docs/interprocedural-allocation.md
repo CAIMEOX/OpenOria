@@ -11,7 +11,7 @@ function of an Execute scope. The allocator reads those records to construct a c
 it reuses the existing intervals when assigning locations.
 
 The graph is decomposed with
-[Lean's strongly connected component utility](https://github.com/leanprover/lean4/blob/v4.31.0-rc2/src/Lean/Util/SCC.lean).
+[Lean's strongly connected component utility](https://github.com/leanprover/lean4/blob/v4.36.0-rc2/src/Lean/Util/SCC.lean).
 Its callee-first component order places an acyclic chain `A -> B -> C -> D` in allocation
 order `D, C, B, A`. A caller therefore receives its callees' completed parameter locations
 and transitive register-use summaries. This follows the register-mask propagation used by
@@ -64,8 +64,9 @@ and recursive programs.
 ## Examples and acceptance
 
 [Function call examples](../Oria/Examples/Calls.lean) retain values across explicit named
-calls. Their construction-time `carry` helper generates the repeated arithmetic body;
-each annotated definition and `.call` still creates its own first-order function boundary.
+calls. Their construction-time `carry` helper generates the repeated arithmetic body.
+The table describes the source call graph. [Leaf inlining](optimization.md#synchronous-leaf-inlining)
+precedes allocation, so caller-save analysis sees only the calls that survive.
 
 | Example | Shape | Result at input 4 |
 | --- | --- | --- |

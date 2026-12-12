@@ -10,6 +10,7 @@ public import Oria.Examples.Calls
 public import Oria.Std.Compute.Number
 public import Oria.Std.Manifest
 public import Oria.Std.DP121
+public import Oria.Verification.EntryPoints
 
 /-!
 # Oria documentation

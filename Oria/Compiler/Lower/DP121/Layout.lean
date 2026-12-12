@@ -18,6 +18,10 @@ public structure Layout (k : Nat) where
 
 namespace Layout
 
+/-- Scratch holders for the two independently decoded sides of a native NBT transfer. -/
+public def nbtAddress (index : Nat) : ScoreHolder :=
+  .ofToken (if index == 0 then "#nbt_addr0" else "#nbt_addr1") (by split <;> decide)
+
 private def generated (objective : Oria.Command.Objective) (stem : String) (n : Nat) :
     Except Diagnostic (Vector Score n) :=
   Vector.ofFnM fun i => do

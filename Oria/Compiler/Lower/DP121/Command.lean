@@ -8,6 +8,17 @@ namespace Oria.Lower.DP121.Command
 
 open Oria.Target.DP121
 
+/-- A last-use NBT operand whose payload remains in compiler-owned staging storage. -/
+public structure StagedValue where
+  source : Transfer.Source Place
+  path : StoragePath
+
+public def stagedPath (staged : Option StagedValue) (source : Transfer.Source Place) :
+    Option StoragePath := do
+  let value ← staged
+  guard (value.source == source)
+  return value.path
+
 private def normalize (fragment : Oria.Command.Fragment (fun _ => Transfer.Source Place)) :
     Oria.Command.Fragment (fun _ => Transfer.Source Place) :=
   { fragment with segments := fragment.segments.map fun segment => match segment with
@@ -15,23 +26,23 @@ private def normalize (fragment : Oria.Command.Fragment (fun _ => Transfer.Sourc
       | segment => segment }
 
 private def argument {a : ObjTy} {k : Nat} (config : Config) (bank : Layout k)
-    (path : String) (target : Place) :
+    (path : String) (target : StoragePath) (staged : Option StagedValue) :
     Oria.Command.HoleCodec a → Transfer.Source Place → Except Diagnostic Emitted
-  | .i32, source => pure ⟨[Stack.move ⟨target, source⟩], []⟩
-  | .nativeNbt, source => Memory.project config bank path source
-      [([.key ⟨"value"⟩], target)] .either
+  | .i32, source => pure ⟨[Stack.move ⟨.storage target, source⟩], []⟩
+  | .nativeNbt, source => match stagedPath staged source with
+      | some payload => pure ⟨[.data (.setFrom target payload)], []⟩
+      | none => Memory.project config bank path source [([.key ⟨"value"⟩], .storage target)] .either
 
 /-- Prepare one macro compound for a body whose lines share the same typed parameters. -/
 public def macroBody {schema : MacroSchema} {k : Nat} (config : Config) (bank : Layout k) (path : String)
     (sources : InvocationSources (fun _ => Transfer.Source Place) schema)
-    (body : Array (FunctionLine schema)) : Except Diagnostic Emitted := do
-  let storage ← config.runtime
+    (body : Array (FunctionLine schema)) (staged : Option StagedValue := none) : Except Diagnostic Emitted := do
+  let macroPath := (← config.workspace).field "macro"
   let helper : FunctionRef (.macro schema) := .ofId (← config.function path).id
   let arguments ← (List.finRange schema.fields.length).mapM fun i =>
-    let target : Place := .storage
-      ⟨storage, (Nbt.Path.key "macro").child (.key (schema.parameterKey i))⟩
-    argument config bank (path ++ s!"/arg{i.val}") target (schema.fields.get i).codec (sources.get i)
-  let source : MacroSource schema := ⟨storage, some (.key "macro")⟩
+    let target := { macroPath with path := macroPath.path.child (.key (schema.parameterKey i)) }
+    argument config bank (path ++ s!"/arg{i.val}") target staged (schema.fields.get i).codec (sources.get i)
+  let source : MacroSource schema := ⟨macroPath.storage, some macroPath.path⟩
   pure ⟨arguments.flatMap (·.commands) ++ [.functionWithStorage helper source],
     [⟨.macro schema, ⟨helper, .macro body⟩⟩] ++
       arguments.flatMap (·.helpers)⟩
@@ -43,7 +54,8 @@ public def plan (value : Oria.Command.Fragment (fun _ => Transfer.Source Place))
 
 public def emit {sig : Oria.Command.Signature} {k : Nat} (config : Config) (bank : Layout k)
     (catalog : Oria.Command.Catalog)
-    (path : String) (request : Oria.Command.Call (fun _ => Transfer.Source Place) sig) :
+    (path : String) (request : Oria.Command.Call (fun _ => Transfer.Source Place) sig)
+    (staged : Option StagedValue := none) :
     Except Diagnostic Emitted := do
   let request := { request with args := request.args.map fun arg =>
     { arg with fragment := normalize arg.fragment } }
@@ -56,7 +68,7 @@ public def emit {sig : Oria.Command.Signature} {k : Nat} (config : Config) (bank
         change 0 < invocation.parameterCount
         rw [complete]
         exact nonempty
-      macroBody config bank path sources #[.macro (.ofCommand command used)])
+      macroBody config bank path sources #[.macro (.ofCommand command used)] staged)
 
 /-- Plan a compiler-owned command with its native quota bound. Capture, macro entry,
 and argument preparation are separate structured commands with their own costs. -/
@@ -64,7 +76,8 @@ public def fragment {k : Nat} (config : Config) (bank : Layout k) (path : String
     (cost : Option Nat) (value : Oria.Command.Fragment (fun _ => Transfer.Source Place))
     (capture : Capture := {})
     (completion : Option Int32 := none)
-    (temporaries : TemporaryEffect := .unknown) : Except Diagnostic Emitted := do
+    (temporaries : TemporaryEffect := .unknown)
+    (staged : Option StagedValue := none) : Except Diagnostic Emitted := do
   let plan ← plan value
   plan.withInvocation
     (fun invocation => do
@@ -81,19 +94,20 @@ public def fragment {k : Nat} (config : Config) (bank : Layout k) (path : String
           FragmentInvocation.parameterCount_withTemporaries,
           FragmentInvocation.parameterCount_withCost, complete] using nonempty
       match completion with
-      | none => macroBody config bank path sources #[.macro (.ofCommand (.returnRun command) used)]
+      | none => macroBody config bank path sources #[.macro (.ofCommand (.returnRun command) used)] staged
       | some result =>
-          macroBody config bank path sources #[.macro (.ofCommand command used), .static (.returnValue result)])
+          macroBody config bank path sources #[.macro (.ofCommand command used), .static (.returnValue result)]
+            staged)
 
 /-- A scoped macro returns after the complete native traversal. -/
 public def execute {k : Nat} (config : Config) (bank : Layout k) (path : String)
     (chain : Oria.Command.Fragment (fun _ => Transfer.Source Place))
-    (body : FunctionRef .plain) : Except Diagnostic Emitted := do
+    (body : FunctionRef .plain) (condition : Option (FunctionRef .plain) := none) : Except Diagnostic Emitted := do
   let plan ← plan chain
   plan.withInvocation
-    (fun invocation => pure ⟨[.execute invocation body], []⟩)
+    (fun invocation => pure ⟨[.execute invocation body condition], []⟩)
     (fun schema nonempty sources invocation complete => do
-      let command : Command (.macro schema) := .execute invocation body
+      let command : Command (.macro schema) := .execute invocation body condition
       have used : 0 < command.parameterCount := by
         change 0 < invocation.parameterCount
         rw [complete]

@@ -3,6 +3,7 @@ module
 public import Oria
 import Oria.Nbt.Deriving
 meta import Oria.Nbt.Deriving
+import Oria.Proofs.Nbt.NativeStore
 import Oria.Verification.Nbt
 import Oria.Verification.Recursion
 meta import Oria
@@ -20,7 +21,7 @@ theorem verified_pure : Triple (denote model scope (Prog.pure (I32.lit 42)))
     (assertion fun _ => True) (returning fun v _ => v = .i32 42) :=
   spec_pure model scope _ _ (observe_i32 _ _)
 
-set_option mvcgen.warning false in
+set_option linter.deprecated.syntax false in
 /-- Standard verification conditions can combine denoted source actions with host proofs. -/
 theorem verified_with_mvcgen : Triple (do
     let v ← denote model scope (Prog.pure (I32.lit 42))
@@ -104,7 +105,7 @@ theorem unchanged_write {W : Type} (g : Nbt.Global Int32) (s : Store W) (x : Int
   have value := (Store.viewAt_int_iff path).mp view
   obtain ⟨t, update⟩ := Store.replace_of_select value (⟨.int, .int x⟩ : Nbt.Any)
   rw [denote_set _ _ _ _ _ (tag := ⟨.int, .int x⟩) path (by simp [writeTag, observe_i32, Value.word]),
-    Store.satisfies_write, update]
+    Store.satisfies_write, nativeTag_int, update]
   exact ⟨fun _ => rfl, fun changes => False.elim (changes ⟨_, value, sameTagValue_refl _⟩)⟩
 
 /-- The typed ignored write has the same postcondition on change and native no-op. -/
@@ -146,7 +147,7 @@ theorem bounded_recursion : Satisfies (denote model (Context.empty Unit 2) (Prog
         apply recurWP scope _ (.i32 0) s
         · exact Context.Extends.refl _
         · exact observe_i32 _ _
-        · have lower : 1 < fuel + 1 := by simpa only [if_neg hz] using remaining
+        · have lower : 1 < fuel + 1 := by simpa only [ite_eq_right hz] using remaining
           change 0 < fuel
           omega
 
@@ -162,7 +163,7 @@ theorem stepping_tactics :
   prog_div c2 q qSeen := xSeen, observe_i32 c1 3, (by decide : I32.divide 12 3 = some 4) carrying [xSeen]
   have hres : observe c2 (q + x) = some (.i32 16) := by
     simp [HAdd.hAdd, seq_eq_bind_map, Value.word, qSeen, xSeen]; rfl
-  rw [denote_pure, hres, satisfies_value]
+  erw [denote_pure, hres, satisfies_value]
   rfl
 
 /-! ### Calls at an arbitrary source telescope -/
@@ -194,7 +195,7 @@ theorem installed_four (p : Value Point.Oria.code) (dir : Value Direction.Oria.c
   apply (bodyWP_param _ c (keep a b x) ..).mpr
   intro y _
   apply (bodyWP_result _ c (keep a b x y) ..).mpr
-  rw [keep, denote_pure, ha, satisfies_value]
+  erw [keep, denote_pure, ha, satisfies_value]
   rfl
 
 @[mcfunction]
@@ -213,7 +214,7 @@ theorem installed_difference (a b : Int32) :
   apply (bodyWP_result _ c (difference x y) ..).mpr
   have known : observe c (x-y) = some (.i32 (a-b)) := by
     simp [HSub.hSub, hx, hy, Value.word, seq_eq_bind_map]
-  rw [difference, denote_pure, known, satisfies_value]; rfl
+  erw [difference, denote_pure, known, satisfies_value]; rfl
 
 @[mcfunction]
 private def viaIdentity (x : Val Int32) : Prog .pure Int32 := identity.call x
@@ -247,7 +248,7 @@ theorem joint_call (x : Int32) :
   apply (bodyWP_param _ c identity ..).mpr
   intro a ha
   apply (bodyWP_result _ c (identity a) ..).mpr
-  rw [identity, denote_pure, ha, satisfies_value]
+  erw [identity, denote_pure, ha, satisfies_value]
   rfl
 
 private structure Scratch where
@@ -274,7 +275,7 @@ example (x : Int32) : Satisfies ((model.withDefinition regionIdentity.recipe).ca
   apply (bodyWP_param _ c (@regionIdentity .any) ..).mpr
   intro a ha
   apply (bodyWP_result ..).mpr
-  rw [regionIdentity, denote_pure, ha, satisfies_value]; rfl
+  erw [regionIdentity, denote_pure, ha, satisfies_value]; rfl
 
 mcfunction_signature decideFlag : Val Bool → Prog .pure Int32
 
@@ -325,7 +326,7 @@ theorem installed_cycle :
   unfold decideFlag
   apply branch_wp hb
   change Satisfies (denote _ c (Prog.pure (I32.lit 41))) _ ()
-  rw [denote_pure, observe_i32, satisfies_value]; rfl
+  erw [denote_pure, observe_i32, satisfies_value]; rfl
 
 private abbrev Binary := Val Int32 → Val Int32 → Prog .pure Int32
 private abbrev Ternary := Val Int32 → Val Int32 → Val Int32 → Prog .pure Int32

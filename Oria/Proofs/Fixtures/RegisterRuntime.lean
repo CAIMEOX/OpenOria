@@ -10,12 +10,16 @@ namespace Oria.Proofs.Fixtures.RegisterRuntime
 
 open Oria Oria.Std Oria.Datapack
 
+-- Keep a wide entry and two register-clobbering callees after leaf inlining.
 @[mcfunction]
-public def sum20 (a b c d e f g h i j k l m n o p q r s t : Val Int32) : Prog .pure Int32 :=
-  Prog.pure (a + b + c + d + e + f + g + h + i + j + k + l + m + n + o + p + q + r + s + t)
+private def plus (a b : Val Int32) : Prog .pure Int32 := Prog.pure (a + b)
 
 @[mcfunction]
-public def inner (a b : Val Int32) : Prog .pure Int32 := Prog.pure (a * b + a)
+public def sum20 (a b c d e f g h i j k l m n o p q r s t : Val Int32) : Prog .pure Int32 :=
+  plus.call (a + b + c + d + e + f + g + h + i + j + k + l + m + n + o + p + q + r + s) t
+
+@[mcfunction]
+public def inner (a b : Val Int32) : Prog .pure Int32 := plus.call (a * b) a
 
 @[mcfunction]
 public def outer (n : Val Int32) : Prog .pure Int32 := do
@@ -25,7 +29,7 @@ public def outer (n : Val Int32) : Prog .pure Int32 := do
 
 @[mcfunction]
 public def mix (n : Val Int32) : Prog .pure Int32 := do
-  let a ← Prog.pure (n + 1)
+  let a ← plus.call n 1
   let b ← Prog.pure (n + 2)
   return a * b
 

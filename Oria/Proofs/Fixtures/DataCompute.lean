@@ -13,7 +13,7 @@ open Oria.Std Oria.Std.Command.Arg Oria.Datapack
 open Oria.NumberProvider (Number)
 
 private def store : DataTarget := .storage "dctest:data"
-private def path (key : String) : Nbt.Path Scalar (Nbt.Value .compound) := (Nbt.Path.key "root").field key
+private def path (key : String) : Nbt.Query := (Nbt.Path.key "root").field key
 private def points : Command.Objective := "dctest.oria"
 private def dataGrade : Grade := ⟨Req.none, Eff.world ||| Eff.scoreboardRead ||| Eff.random ||| Eff.failure⟩
 private def storageGrade := dataGrade.seq ⟨Req.none, Eff.scoreboardWrite⟩

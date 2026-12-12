@@ -42,7 +42,7 @@ open Oria Oria.Std Oria.Datapack
 def announce : Prog (Tellraw.grade .all).handled Unit :=
   (Tellraw.text .all "Welcome!").ignore
 
-@[datapack]
+@[datapack_spec]
 def game : Spec := build { ns := "my_game" } do
   onLoad announce.ref
 ```
@@ -84,12 +84,19 @@ The default is Deflate level 6. Use `ORIA_ZIP_COMPRESSION=store lake build :data
 for an uncompressed ZIP; the choice is part of Lake's build trace. Directory export
 requires only the Lean toolchain.
 
-## Native elaboration for large packs
+## Editor checks and native export
 
-A consumer can load the native compiler for the module that declares its pack.
-Oria's shared library includes both the language and the datapack compiler. Lake
-builds the native targets on demand; other libraries can use regular Lean imports.
-For example, a dedicated pack library in a Lean lakefile can request:
+`@[datapack_spec]` checks the type of a closed `Datapack.Spec` during elaboration.
+The Lean editor checks the declaration and its imports. The native exporter
+validates the complete Oria dependency graph and generates the pack when you
+request a Lake datapack facet. A native driver can also call
+`Oria.Datapack.compileModule` from `Oria.Datapack.Export` under `lake exe`, then
+write the artifact to its own destination.
+
+`@[datapack]` generates a `game.artifact` constant that Lean code can use directly.
+The attribute evaluates the specification, runs the Oria compiler, and quotes
+the artifact every time Lean elaborates that declaration. A dedicated pack
+library can load native compiler code for this work:
 
 ```lean
 lean_lib GamePack where
@@ -97,18 +104,10 @@ lean_lib GamePack where
   dynlibs := #[`@Qq/Qq:shared, `@oria/Oria:shared]
 ```
 
-A large pack can instead register its closed `Datapack.Spec` with `@[datapack_spec]`.
-In that case ordinary elaboration checks the Lean declaration; the native exporter
-validates its full dependency graph and produces the artifact when the selected
-Lake facet runs. Use this form for a pack like RSA Lab whose ordinary builds check
-source theorems and whose release build needs the artifact only on disk.
-`@[datapack]` remains the form for programs that use `game.artifact` in Lean.
-
-Load Qq before Oria so that both sets of interpreter symbols are available. The
-shared libraries are build tools. The Minecraft ZIP contains the same function
-and resource bytes as the loose artifact. In the LinkTiles example this reduced
-the pack module's elaboration from 899 s to 37 s after dependencies were built.
-First-time native dependency compilation is additional.
+Load Qq before Oria so that both sets of interpreter symbols are available.
+Lake builds the shared libraries on demand. Lean can also build missing or stale
+imports when a file is opened. Run a regular `lake build` with the default Lean
+facets to prepare those imports for editor sessions.
 
 ## Compile-time profiles
 
@@ -187,6 +186,6 @@ declaration removal. It compares ZIP entries
 byte-for-byte with loose exports and checks both compression modes. These filesystem and
 build-system behaviors complement the compiler's typed certificates.
 
-The implementation uses [Lake's custom facet facilities](https://github.com/leanprover/lean4/blob/v4.31.0-rc2/src/lake/README.md#defining-new-facets)
+The implementation uses [Lake's custom facet facilities](https://github.com/leanprover/lean4/blob/v4.36.0-rc2/src/lake/README.md#defining-new-facets)
 and the same executable-backed module-facet pattern as
-[doc-gen4](https://github.com/leanprover/doc-gen4/blob/v4.31.0-rc2/lakefile.lean).
+[doc-gen4](https://github.com/leanprover/doc-gen4/blob/v4.36.0-rc2/lakefile.lean).

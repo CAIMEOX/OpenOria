@@ -441,7 +441,7 @@ open Oria.Command (ArgCodec Objective ScoreOp Word)
 
 /-- Template for measuring one NBT value selected by a path. -/
 @[expose] public def dataGetPath : Oria.Command.Ref {
-    schema := [ArgCodec.key (A := DataTarget), ArgCodec.key (A := Nbt.Path Scalar (Nbt.Value .compound))]
+    schema := [ArgCodec.key (A := DataTarget), ArgCodec.key (A := Nbt.Query)]
     req := Req.none
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.random
   } := {
@@ -450,7 +450,7 @@ open Oria.Command (ArgCodec Objective ScoreOp Word)
 
 /-- Template for scaling a selected numeric value and returning an integer. -/
 @[expose] public def dataGetScaled : Oria.Command.Ref {
-    schema := [ArgCodec.key (A := DataTarget), ArgCodec.key (A := Nbt.Path Scalar (Nbt.Value .compound)), ArgCodec.key (A := Float)]
+    schema := [ArgCodec.key (A := DataTarget), ArgCodec.key (A := Nbt.Query), ArgCodec.key (A := Float)]
     req := Req.none
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.random
   } := {
@@ -478,7 +478,7 @@ open Oria.Command (ArgCodec Objective ScoreOp Word)
 
 /-- Template for removing NBT values selected by a path. -/
 @[expose] public def dataRemove : Oria.Command.Ref {
-    schema := [ArgCodec.key (A := DataTarget), ArgCodec.key (A := Nbt.Path Scalar (Nbt.Value .compound))]
+    schema := [ArgCodec.key (A := DataTarget), ArgCodec.key (A := Nbt.Query)]
     req := Req.none
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.random
   } := {
@@ -488,7 +488,7 @@ open Oria.Command (ArgCodec Objective ScoreOp Word)
 
 /-- Native remove on a named command-storage compound. -/
 @[expose] public def dataRemoveStorage : Oria.Command.Ref {
-    schema := [ArgCodec.key (A := ResourceId), ArgCodec.key (A := Nbt.Path Scalar (Nbt.Value .compound))]
+    schema := [ArgCodec.key (A := ResourceId), ArgCodec.key (A := Nbt.Query)]
     req := Req.none
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.random
   } := {
@@ -497,7 +497,7 @@ open Oria.Command (ArgCodec Objective ScoreOp Word)
 
 /-- NBT modification template combining a target, path, operation, and source. -/
 @[expose] public def dataModify : Oria.Command.Ref {
-    schema := [ArgCodec.key (A := DataTarget), ArgCodec.key (A := Nbt.Path Scalar (Nbt.Value .compound)),
+    schema := [ArgCodec.key (A := DataTarget), ArgCodec.key (A := Nbt.Query),
       ArgCodec.key (A := DataOp), ArgCodec.key (A := DataSource)]
     req := Req.none
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.random
@@ -508,7 +508,7 @@ open Oria.Command (ArgCodec Objective ScoreOp Word)
 
 /-- Native modify on a named command-storage compound. -/
 @[expose] public def dataModifyStorage : Oria.Command.Ref {
-    schema := [ArgCodec.key (A := ResourceId), ArgCodec.key (A := Nbt.Path Scalar (Nbt.Value .compound)),
+    schema := [ArgCodec.key (A := ResourceId), ArgCodec.key (A := Nbt.Query),
       ArgCodec.key (A := DataOp), ArgCodec.key (A := DataSource)]
     req := Req.none
     eff := Eff.world ||| Eff.scoreboardRead ||| Eff.random

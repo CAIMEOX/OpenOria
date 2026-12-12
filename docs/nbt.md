@@ -136,7 +136,7 @@ Constructor short names must be unique within a derived encoding.
 
 Use `deriving Nbt.Repr` when a Lean data definition should also describe a mutable native
 document. It generates the host codecs, a finite schema, a kernel-checked codec round-trip
-proof, and typed field selections under the type's `Nbt` namespace. Import `Oria` for the
+proof, a proof that every encoded value has the schema's outer tag, and typed field selections under the type's `Nbt` namespace. Import `Oria` for the
 runtime operations and its deriving handler.
 
 ```lean
@@ -163,7 +163,8 @@ nested in object types.
 `Nbt.Access i A B` selects a value of type B inside A. Generated field paths compose with
 `p.then q`; `.at i` selects an Array element. At runtime the index carrier is `Val Int32`.
 Paths are singular and retain their root type. An out-of-range index fails, including native
-negative indices outside the list's range. Writes require the selected location to exist.
+negative indices outside the list's range. A write can create missing compound fields,
+including intermediate compound keys; a list index must be in range.
 
 Arrow bindings and assignments also accept `let x ← work.input[i]` and
 `work.input[i] := x + 1`. Reads produce I32, while writes accept host values of the selected
@@ -176,26 +177,51 @@ dispatch rules, index conversions, and failure behavior.
 | `alloc hostValue` | Materialize one typed document |
 | `readI32 ref path` | Read an Int32 field directly into a scalar location |
 | `length ref path` | Measure an Array without copying it |
-| `snapshot ref path` | Copy one selection into an immutable runtime NBT value |
+| `snapshot ref path` | Copy a selection of type `B` into an immutable `Snapshot B` |
+| `asData snap` | View its exact native tag in the same region, using the same pointer |
 | `set ref path source` | Replace one value of the selected type |
-| `append ref path source` | Append one element of the Array's element type |
+| `ensure ref path source` | Accept a successful set or verify that the same native value is already present |
+| `append` / `prepend` | Insert one value of the Array's element type at the end / beginning |
+| `remove ref path i` | Remove the element at signed index `i`; later elements shift left |
 | `clear ref path` | Empty an Array while preserving its location |
 | `copy dst p src q` | Copy equal-typed selections, preserving native contents |
-| `appendFrom dst p src q` | Copy one selected element into an Array |
+| `appendFrom` / `prependFrom` | Copy one selected element into the destination Array |
+| `appendAll dst p src q` | Append the source Array's elements in selection order; an empty source selects nothing and fails |
+| `appendReplicate dst p count value` | Append a runtime number of copies of a host value in a cooperative task |
+| `stringLength ref path` | Measure the UTF-16 length of a native string |
+| `sliceString dst p src q range` | Replace a string from another location using native `set string`; bounds are half-open and may be negative |
+| `getAt ref path query` | Query a suffix of an owned document and return a unique native measurement |
 | `store ref path target destination` | Publish a native copy to external data |
 
-Write sources are `.literal hostValue` and `.i32 runtimeValue`. Native copies handle whole
+`Nbt.appendReplicate` preserves existing elements. It returns immediately for a
+nonpositive count. For a count of at least 32 it allocates one invocation-local
+template and appends each full block with `appendAll`. It appends the remaining
+elements individually. Each native append has a checkpoint before it. Failure
+stops the operation and keeps earlier writes. For example, a count of 65 performs
+two bulk writes and one single-element write.
+
+A write source is a host `.literal`, a runtime `.i32`, or a `.snapshot` of the selected
+source type. An exact native tag can also be copied with `.native value` when the
+destination's schema is precisely `atom tag`: a StringTag can fill a `String`, but a
+ByteTag alone does not certify a `Bool`, and a CompoundTag does not certify any
+particular record. For strings, `.quoted parts` builds one SNBT string literal from pre-escaped
+StringTag contents; its quotes are supplied by the library and Minecraft checks the
+resulting literal. This operation is for encoded string pieces, not general concatenation
+of unescaped text. Native copies handle whole
 records, variants, strings, and wide numeric fields without routing their contents through
 scoreboard arithmetic. Set, copy, clear, and publication retain native `data modify`
 results: unchanged contents fail. Missing compound keys can be created; invalid list
-indices fail. Use `.ignore` where continuing after an unchanged write is intended.
+indices fail. `.ignore` also masks an invalid index: use it when continuing after either
+native failure is appropriate, or establish the bounds before the write.
 Reads carry `memoryRead`; writes carry `memoryWrite`;
 external publication also carries the standard Data world effect bound.
 
 The compiler retains typed field/index paths through Cont and Machine. Within a lexical
 continuation, a successful read or write can supply a later scalar read and establish
 selection existence for later reads. Aliasing writes and list resizing invalidate the
-affected facts. Different function parameters may refer to the same document. Calls and
+affected facts. A successful `clear` is a `set` of the empty list and supplies zero to a
+subsequent length read. Removing or prepending invalidates old element positions.
+Different function parameters may refer to the same document. Calls and
 join bodies delimit the current analysis; they preserve the ordinary read/write semantics.
 See [owned-document memory optimization](optimization.md#owned-document-memory-facts).
 
@@ -217,7 +243,19 @@ host description of a native mutable list. Recursive, indexed, and dependent def
 require a further representation design. Binding schemas to source types and constructing
 field-path evidence are confined to the trusted deriving implementation.
 
-Host codec proofs concern NBT trees, not validation of arbitrary game data at runtime.
+Host codec proofs concern host NBT trees. At native ingress the final binding for each compound key wins,
+recursively through lists and compounds. The verifier uses this native value for initialization,
+changed-target comparison, and values written to the document. A raw compound returned by a host
+codec may retain source field order and repeated keys; a value read back from native storage need not.
+
+`Oria.Verification.Store.model` covers registered globals at singular typed paths: I32 reads, array
+and UTF-16 string lengths, typed snapshots, set, list insertion/removal, and native transfers between
+globals. It also covers initialized score words and the declared checkpoint rely. Its snapshot rule
+requires the observed native tag to agree with the selected schema. Arena allocation, external world
+operations, filtered queries, UTF-16 substring slicing and quoted macro evaluation are outside this
+model; their behavior is exercised by the native suites. The source proofs do not establish a
+compiler-to-server simulation.
+
 `Nbt.Data` below remains the immutable representation for foreign snapshots. `Nbt.measure`
 and `Nbt.numberAt` inspect those snapshots without making per-selection copies; `numberAt`
 explicitly performs Minecraft's scale-1 numeric conversion. It is not an exact IntTag check.
@@ -270,8 +308,7 @@ registered roots in one storage must have disjoint paths: independent initializa
 a parent and its child would give conflicting ownership. Select nested fields through
 typed access paths under their registered root.
 
-The operations `readI32`, `length`, `set`, `append`, `clear`, `copy`, `appendFrom`, `snapshot`,
-and `store` accept both globals and arena references. The receiver determines its content
+The typed operations above accept both globals and arena references. The receiver determines its content
 type through `ToLocation`. Whole-document paths infer that type from the receiver:
 
 ```lean
@@ -323,11 +360,23 @@ An unknown tag remains a closed object type with a fixed pointer layout.
 | `Data.readAll target path` | Collect all game-NBT matches into a list |
 | `Nbt.readOne value path`, `Nbt.readAll value path` | Select from an immutable runtime snapshot |
 | `Data.write target path value` | Copy a complete snapshot into game NBT |
+| `Data.ensure target path value` | Copy a snapshot to a field/index path, accepting an already equal value |
+| `Nbt.sameValue left right` | Compare native snapshots by exact tag and value |
 | `Nbt.native value` | Produce a command fragment using native macro serialization |
 
 Snapshots can cross functions, be stored in ADTs, and be explicitly persisted.
 Native copy preserves Long, Float, Double, strings, and arrays.
 Numeric computation requires an explicit `Nbt.toI32` conversion.
+
+`Nbt.ensure` and `Data.ensure` return Unit on success. They attempt a native write and
+only compare the value after a failure. A missing selection, invalid index, or unequal
+value on this recovery path uses Failure. `Data.ensure` takes a proof that the path has
+only field and index segments. Lean can decide this from the path structure, including
+paths with dynamic indices. An entity selector is evaluated once. Exactly one match
+binds the executor for both the write and its readback. Zero or multiple matches fail
+before modifying any entity. World writes retain the receiver's native serialization.
+Comparison stages each singleton in an initially empty arena root. Both writes must
+succeed at the comparison depth, including Minecraft's native NBT depth check.
 
 ```lean
 open Oria Oria.Std Oria.Std.Command.Arg
@@ -336,7 +385,7 @@ def store : DataTarget := .storage "demo:data"
 
 @[mcfunction]
 def selectedNumber (i : Val Int32) : Prog (Data.grade store) Int32 := do
-  let path := ((Nbt.Path.key "tasks").matching (nbt% {owner: "Ada"})).field "n"
+  let path : Nbt.Query := ((Nbt.Path.key "tasks").matching (.static (nbt% {owner: "Ada"}))).field "n"
   let values ← Data.readAll store (some path)
   let value ← Nbt.readOne values (some ⟨.index (.dynamic i), []⟩)
   Nbt.toI32 value
@@ -352,10 +401,11 @@ GC treats native contents as opaque data, including integer values.
 All tag-knowledge variants share the same leaf-copy interpretation.
 Outer return releases snapshot-read and macro temporary storage.
 
-NBT memory operations have typed operand telescopes.
-`abstractFragment_restore` proves restoration after operand abstraction.
-Machine retains explicit NBT operations; DP121 implements native copy, match cardinality,
-and numeric conversion, freezing inputs before publishing reused output locations.
+Native receivers retain their storage, entity or block class and context requirements;
+queries retain their segments and separately scoped operands through Machine. DP121
+chooses the receiver's write cost from that class and encodes the command path. An empty
+numeric suffix (`toI32`) reads the root directly in either arena. Dynamic index and
+compound-filter operands become macro arguments only when they are actually needed.
 
 ## Host SNBT output
 
@@ -376,10 +426,13 @@ Its default indices are Int and its default filter type is Empty.
 `.key` starts a path; `.field`, `.at`, and `.all` extend it.
 `map` maps indices and has interface identity/composition laws.
 
-Std paths use `Nbt.Path Scalar (Nbt.Value .compound)`.
-Indices can be host constants or dynamic I32 expressions; compound filters are host values.
-`.matching (nbt% {owner: "Ada"})` selects matching list compounds.
-Target storage identities are carried separately.
+Std commands and snapshot queries take `Nbt.Query`. Indices may be static words or
+runtime I32 values. `.matching (.static (nbt% {owner: "Ada"}))` emits the literal inline;
+`.matching (.dynamic value)` takes a known CompoundTag and substitutes its native SNBT.
+For example, given a typed snapshot `needle` of a record and a global array `letters`,
+`Nbt.getAt letters Nbt.Access.root ⟨.matching (.dynamic (Nbt.asData needle)), [.key ⟨"code"⟩]⟩`
+reads the unique matching code. The global's pack namespace is resolved during lowering.
+Matching remains a potentially multi-valued query; it does not create a typed field lens.
 
 For `{tasks:[{owner:"Ada",n:1},{owner:"Bob",n:2},{owner:"Ada",n:3}]}`:
 
@@ -425,31 +478,39 @@ A string hole is not automatically a quoted SNBT string.
 Host compound construction, mixed-field fragments, and complete runtime compounds share
 the command codec pipeline.
 
-Std path constructors currently provide static keys and compound filters with dynamic
-integer indices. Runtime snapshots are immutable; game data updates use Data operations.
+Field names are static. Dynamic filters use only compound snapshots; dynamic string
+contents cannot become arbitrary path syntax.
 
 ## Persistent snapshots
 
-`Nbt.snapshot document path` copies one
-typed selection into a fresh immutable `Val Nbt.Data`. Selection failure follows the
-computation's failure exit. Native copying preserves the tags and contents of strings,
-arrays, compounds, and numeric values.
+For `path : Nbt.Access (Val Int32) A B`, `Nbt.snapshot document path` returns a fresh
+immutable `Val (Nbt.Snapshot B)`. The source type distinguishes different records even
+when both have CompoundTag. `Nbt.set dst destPath (.snapshot snap)` copies the value
+back only at the matching type. `Nbt.asData snap` forgets that schema while retaining
+its exact tag and region, for example for `Compound.dynamic`. A foreign `Nbt.Data`
+does not acquire evidence for a record by having the same outer tag.
 
 ```lean
 let document ← Nbt.alloc (#[3, 7] : Array Int32)
 let snapshot ← Nbt.snapshot document Nbt.Access.root
 Nbt.set document (Nbt.Access.root.at (0 : Val Int32)) (.i32 99)
-let durable ← Persistent.persist snapshot
+let wrapped ← Oria.Option.some snapshot
+let durable ← Persistent.persist wrapped
 saved := durable
 ```
 
-Here `saved` is a registered `Persistent.Root Nbt.Data`. The published value is `[3,7]`.
+Here `saved` is a registered `Persistent.Root (Option (Nbt.Snapshot (Array Int32)))`.
+Its `some` payload is the copied list `[3,7]`.
 Mutating the owned document changes neither the snapshot nor the persistent copy.
 The explicit `snapshot` → `persist` → root-assignment sequence separates native copying,
 arena promotion, and reachability. Mutable `Nbt.Ref` values remain ineligible for promotion,
 including references nested in ordinary ADTs.
-The snapshot's native contents form a GC leaf: their numeric fields are data, even when
-they happen to equal an Oria address.
+A root's saved schema includes the native schema of typed snapshots, at their exact
+positions inside enclosing types. A reload that changes a contained record to an
+incompatible record blocks access before either can be read. The heap pointer itself
+occupies one word. `asData` emits no Minecraft instruction, and promotion and GC use
+the ordinary native leaf layout: a numeric field inside the native value is data, even
+if it happens to equal an Oria address.
 
 ## Acceptance
 
@@ -461,6 +522,8 @@ integer widths, arrays, mixed lists, escaping, negative zero, and extreme finite
 Runtime-NBT suites cover selection, empty results, failure propagation, repeated literal
 materialization, function/ADT transport, native copying, macro arguments, persistence, and
 GC-root recovery with register and all-stack configurations.
-The typed-NBT fixture also mutates a document after snapshotting, ends the invocation,
-collects, and reads the preserved snapshot through a root.
+The typed-NBT fixtures cover native same-value failure for duplicate compound keys,
+UTF-16 slicing, signed element removal, bulk list copies, and dynamic compound filters.
+They exercise schema-preserving copies through function calls, ADT matching, persistent
+roots and collection, and check the native root's reload behavior across a schema change.
 See [integration acceptance](../integration/datapack/README.md).

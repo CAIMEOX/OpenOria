@@ -6,10 +6,10 @@ open Oria.Datapack Oria.Proofs.Fixtures.ScoreTables
 
 private def check (ns : String) (a : Artifact) : IO Unit := do
   let root := "data/" ++ ns ++ "/function/"
-  for p in ["update", "advance", "observe", "__oria/load"] do
+  for p in ["update", "advance", "observe", "zz_oria/load"] do
     unless a.files.any (fun f => f.path.toString == root ++ p ++ ".mcfunction") do
       throw (.userError s!"{ns}: missing function {p}")
-  let body := a.files.filter fun f => f.path.toString.startsWith (root ++ "__oria/m")
+  let body := a.files.filter fun f => f.path.toString.startsWith (root ++ "zz_oria/m")
   unless body.any (fun f => f.contents.contains ("#g." ++ ns ++ ":buffer/lanes:0")) do
     throw (.userError s!"{ns}: the user program does not read the first managed lane")
   unless body.any (fun f => f.contents.contains ("scoreboard players set #g." ++ ns ++ ":buffer/lanes:2 " ++ ns ++ ".oria 19")) do

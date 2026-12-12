@@ -277,9 +277,9 @@ private meta def deriveRepr (names : Array Name) : CommandElabM Bool := do
       let dec ← `(Lean.Parser.Tactic.simpLemma| $(definitions[1]!):term)
       let encode := definitions[0]!
       let decode := definitions[1]!
-      let mk := mkCIdent ``Nbt.Repr.mk
+      let issue := mkCIdent ``Nbt.Codec.mk
       `(instance $bs:bracketedBinder* : Nbt.Repr $target :=
-        $mk $code (by
+        ⟨$code, $issue ⟨$encode⟩ ⟨$decode⟩ (by
           intro v
           change $decode ($encode v) = Except.ok v
           cases v <;>
@@ -287,7 +287,9 @@ private meta def deriveRepr (names : Array Name) : CommandElabM Bool := do
               Encode.record, Decode.fields, Decode.arguments, Decode.element,
               Encode.list, Decode.values, bind, pure, Except.bind, Except.pure,
               Std.HashMap.getElem?_insertIfNew, Std.HashMap.getElem_insertIfNew,
-              Std.HashMap.mem_insertIfNew, Nbt.Repr.roundTrip]))
+              Std.HashMap.mem_insertIfNew, Nbt.Repr.roundTrip]) (by
+          intro v
+          cases v <;> rfl)⟩)
     elabCommand command
     if let some fields := shape.fields then
       let generated ← liftTermElabM (deriveFields shape fields definitions[1]!)

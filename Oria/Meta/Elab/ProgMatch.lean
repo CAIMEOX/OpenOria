@@ -63,14 +63,6 @@ private meta def carrierForSourceExpr (source : Expr) : TermElabM Carrier := do
   have source : Q(Type) := source
   carrierForSource source
 
-private meta partial def sourceOfTemplate
-    (params : Array Expr) : TypeTemplate → TermElabM Expr
-  | .param index => pure params[index]!
-  | .nbt t => mkAppM ``Nbt.Data #[toExpr t]
-  | .app name args => do
-      let args ← args.attach.mapM fun arg => sourceOfTemplate params arg.val
-      mkAppM name args.toArray
-
 private meta def resolveFamily (carrier : Carrier) : TermElabM (Option MatchFamily) := do
   let source := (← whnf carrier.source).consumeMData
   let code := (← whnf carrier.code).consumeMData
@@ -98,8 +90,7 @@ private meta def resolveFamily (carrier : Carrier) : TermElabM (Option MatchFami
     let_expr ObjTy.data owner := code | return none
     have owner : Q(TypeId) := owner
     let constructors ← entry.declaration.constructors.toArray.mapM fun constructor => do
-      let fields ← constructor.fields.toArray.mapM fun field => do
-        let fieldSource ← sourceOfTemplate sourceArgs field.type
+      let fields ← (← Oria.ObjectRegistry.fieldSources constructor.name sourceArgs).mapM fun fieldSource => do
         let field ← carrierForSourceExpr fieldSource
         pure { field with region := carrier.region }
       let fieldCodes := fields.foldr (init := q([])) fun field rest =>

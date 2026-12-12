@@ -19,7 +19,7 @@ execute unless score #link value_test.oria matches 19 run scoreboard players set
 $function $(ns):update
 execute unless score #old value_test.oria matches 987 run scoreboard players set #ok oria.test 0
 $function $(ns):gc
-$function $(ns):__oria/load
+$function $(ns):zz_oria/load
 $function $(ns):snapshot
 execute unless score #root value_test.oria matches 1431 run scoreboard players set #ok oria.test 0
 execute unless score #ref value_test.oria matches 1431 run scoreboard players set #ok oria.test 0

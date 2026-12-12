@@ -4,6 +4,7 @@ public import Oria.IR.Machine.Program
 public import Oria.IR.Representation.Packing
 import Oria.Compiler.Optimize.Machine
 import Oria.Compiler.Optimize.Constants
+import Oria.Compiler.Optimize.Inline
 
 namespace Oria.Lower.Machine
 
@@ -107,6 +108,7 @@ private def operation {Γ : List ObjTy} {n : Nat} {g : Grade} {a : ObjTy}
         yield (some values[0]) frame #v[values[1]]
   | .checkpoint forced => define frame (.checkpoint forced) (yield none)
   | .copy value => (yield none) frame (atom frame value)
+  | .unary (.snapshotView (s := s)) value => (yield none) frame (atom (a := .snapshot s) frame value)
   | .unary .neg value => define frame (.unary .neg (atom frame value)[0]) (yield none)
   | .unary .not value => define frame (.unary .not (atom frame value)[0]) (yield none)
   | .binary .add l r => define frame (.binary .add (atom frame l)[0] (atom frame r)[0]) (yield none)
@@ -171,7 +173,7 @@ private def operation {Γ : List ObjTy} {n : Nat} {g : Grade} {a : ObjTy}
       else throw (.functionSignatureMismatch name source.members[position].signature sig)
   | .memory operation args => do
       let ctx ← read
-      match operation, args with
+      match (dependent := true) operation, args with
       | .nbt .forget, .cons value .nil =>
           let value := atom frame value
           (yield none) frame value
@@ -362,14 +364,14 @@ mutual
 end
 
 private def lowerMember (table : Table) (source : Oria.Program.ClosedProgram)
-    (position : Fin source.members.size) :
+    (position : Fin source.members.size) (body : Cont.Def source.members[position].signature) :
     Except Diagnostic (IR.Machine.Def (IR.Machine.signatures table source)
       (IR.Machine.signature table source.members[position].signature)) := do
   let member := source.members[position]
   table.check member.source .result member.signature.result
   for (a, index) in member.signature.args.zipIdx do
     table.check member.source (.parameter index) a
-  let comp := member.body.computation
+  let comp := body.computation
   let layout := table.arity member.signature.args :: headers (table := table) comp
   let ((entry, state)) ←
     (block (escaping := member.signature.grade.canFail) (source := source) (layout := layout) .nil comp).run ⟨member.source⟩ |>.run {}
@@ -395,12 +397,15 @@ public def prepare (candidate : Oria.Program.CollectionCandidate) : Except Diagn
 public def lowerProgram (source : Oria.Program.ClosedProgram) (prepared : Prepared) :
     Except Diagnostic (IR.Machine.Program source) := do
   let table := prepared.table
+  let bodies := Optimize.Inline.run source
   let definitions ← Data.IndexedVector.ofFnM fun i : Fin (IR.Machine.signatures table source).length => do
     let position := IR.Machine.memberPosition table source i
-    let definition ← lowerMember table source position
+    let definition ← lowerMember table source position (bodies position)
     have shape : IR.Machine.signature table source.members[position].signature =
         (IR.Machine.signatures table source).get i := by
-      simp [IR.Machine.signatures, IR.Machine.memberPosition, position]
+      exact (List.getElem_ofFn
+        (f := fun j : Fin source.members.size => IR.Machine.signature table source.members[j].signature)
+        i.isLt).symm
     pure (shape ▸ definition)
   let program ← Optimize.Constants.run ⟨table, definitions, prepared.persistent⟩
   let program ← Optimize.Conditions.run program

@@ -12,7 +12,8 @@ namespace Oria.Proofs.PersistentPromotion
 open Oria Oria.Target.DP121 Oria.Representation
 
 private def config : Oria.Runtime.Config :=
-  ⟨.ofString "memory", .ofString "memory:persistent", .ofString "memory:runtime", .ofString "memory.vm"⟩
+  {ns := .ofString "memory", storage := .ofString "memory:persistent",
+   runtime := .ofString "memory:runtime", objective := .ofString "memory.vm"}
 
 run_cmd
   let .ok table := Table.build #[] | throwError "layout preparation failed"

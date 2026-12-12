@@ -16,7 +16,7 @@ namespace Oria.Proofs.DynamicPaths
 
 open Oria Oria.Std.Command.Arg
 
-private def rendered (path : Nbt.Path Scalar (Nbt.Value .compound)) : Except Diagnostic (String × Nat) := do
+private def rendered (path : Nbt.Query) : Except Diagnostic (String × Nat) := do
   let request := Std.Command.Declarations.dataGetPath.call <|
     .cons (Command.encode (DataTarget.storage "demo:data")) <| .cons (Command.encode path) .nil
   let plan ← Std.DP121.plan request

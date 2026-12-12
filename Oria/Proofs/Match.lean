@@ -26,6 +26,7 @@ public inductive PairPayload where
 
 private def model : Semantics.Cont.Model Unit := {
   unary := fun
+    | .snapshotView, .snapshot v => pure (.returned (.nbt v))
     | .neg, .i32 n => pure (.returned (.i32 (-n)))
     | .not, .bool b => pure (.returned (.bool (!b)))
   binary := fun

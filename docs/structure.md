@@ -15,7 +15,7 @@ remain in the `Oria` namespace.
 | `Oria.Compiler` | Linking, lowering, analysis, and optimization. |
 | `Oria.Datapack` | Typed entry registration, artifact compilation, and file output. |
 | `Oria.Nbt` | Host NBT, paths, SNBT formatting, and codec deriving. |
-| `Oria.NumberProvider` | Host numeric-expression DSL and DP121 encoding. |
+| `Oria.NumberProvider` | Host numeric expressions, ordered calculations, and DP121 encoding. |
 
 Source modules normally use `import Oria` and `meta import Oria`.
 Datapack declarations additionally import `Oria.Datapack` in both phases.
@@ -75,6 +75,8 @@ The prepared representation table is shared by this generator and Machine loweri
 Std assembles the default command catalog through `Std.Manifest`.
 Command authors reuse `Std.Command.Arg` and the open `ArgCodec` interface.
 `Std.Compute.Number` connects NumberProvider to Compute.
+`NumberProvider.Calc` records shared subexpressions as ordered assignments to temporary
+and named slots. The consumer maps slots to provider references and emits the writes.
 Host NBT formatting and runtime-memory construction reuse `Oria.Nbt`.
 
 ## Validation

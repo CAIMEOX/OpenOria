@@ -42,10 +42,10 @@ public instance instDecidableNamespaceTail :
       infer_instance
   | character :: rest => by
       if colon : character = ':' then
-        simp only [NamespaceTail, colon, if_true]
+        simp only [NamespaceTail, colon, ite_true]
         infer_instance
       else
-        simp only [NamespaceTail, colon, if_false]
+        simp only [NamespaceTail, colon, ite_false]
         let _ : Decidable (NamespaceTail rest) := instDecidableNamespaceTail rest
         infer_instance
 

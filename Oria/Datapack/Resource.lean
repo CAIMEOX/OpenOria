@@ -52,14 +52,17 @@ namespace ResourcePath
 @[expose] public def ofString (s : String)
     (h : Valid s := by
       simp [Oria.Datapack.ResourcePath.Valid, Oria.Datapack.ResourcePath.split,
-        List.splitOn_cons_eq_if_modifyHead] <;> decide) : ResourcePath :=
+        List.splitOn_cons_eq_ite_modifyHead] <;> decide) : ResourcePath :=
   ⟨s, h⟩
 public def parse (s : String) : Except ResourceId.Error ResourcePath :=
   if h : Valid s then .ok ⟨s, h⟩ else .error (.invalidResourceId s)
 @[expose] public def render (p : ResourcePath) : String := p.val
 @[expose] public def segments (p : ResourcePath) : List String := split p.val
-@[expose] public def Internal (p : ResourcePath) : Prop := p.segments.head? = some "__oria"
-public instance (p : ResourcePath) : Decidable (Internal p) := by unfold Internal; infer_instance
+@[expose] public def Internal (p : ResourcePath) (directory : String := "__oria") : Prop :=
+  p.segments.head? = some directory
+public instance (p : ResourcePath) (directory : String) : Decidable (Internal p directory) := by
+  unfold Internal
+  infer_instance
 
 -- Subtype inherits comparison and equality; TreeMap also requires these comparison laws.
 public instance : TransOrd ResourcePath where
@@ -76,11 +79,11 @@ namespace PublicFunctionPath
 @[expose] public def ofString
     (s : String) (h : ResourcePath.Valid s := by
       simp [Oria.Datapack.ResourcePath.Valid, Oria.Datapack.ResourcePath.split,
-        List.splitOn_cons_eq_if_modifyHead] <;> decide)
+        List.splitOn_cons_eq_ite_modifyHead] <;> decide)
     (userSpace : ¬ResourcePath.Internal (ResourcePath.ofString s h) := by
       simp [Oria.Datapack.ResourcePath.Internal, Oria.Datapack.ResourcePath.segments,
         Oria.Datapack.ResourcePath.ofString, Oria.Datapack.ResourcePath.split,
-        List.splitOn_cons_eq_if_modifyHead] <;> decide) :
+        List.splitOn_cons_eq_ite_modifyHead] <;> decide) :
     PublicFunctionPath :=
   ⟨ResourcePath.ofString s h, userSpace⟩
 public def parse (s : String) : Except ResourceId.Error PublicFunctionPath := do
@@ -98,6 +101,14 @@ public instance : TransOrd PublicFunctionPath where
 public instance : LawfulEqOrd PublicFunctionPath where
   eq_of_compare h := Subtype.ext (LawfulEqOrd.eq_of_compare (α := ResourcePath) h)
 end PublicFunctionPath
+
+/-- Brigadier compares resource IDs lexicographically. A longer run of leading z's
+than any export places all helpers after every public path in this namespace.
+Generated cancellation entries have the same leading characters as their launchers. -/
+public def internalDirectory (exports : Array PublicFunctionPath) : String :=
+  let count := exports.foldl (init := 2) fun n path =>
+    max n ((path.render.toList.takeWhile (· == 'z')).length + 1)
+  String.ofList (List.replicate count 'z') ++ "_oria"
 
 public structure FunctionId where
   private mk ::

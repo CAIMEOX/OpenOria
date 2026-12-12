@@ -22,8 +22,9 @@ runtime state. Each path segment applies to all current matches: `tasks[{owner:"
 selects the n field of every matching task. `tasks` selects one list value; `tasks[]` selects
 its elements.
 
-Minecraft parses static paths when loading functions. Paths with dynamic indices are parsed
-at macro invocation. See the [standard library guide](##Oria.Std) for error handling,
+Minecraft parses static paths when loading functions. A runtime index or compound filter
+becomes a typed macro parameter and is parsed at invocation. Static fields and filter
+patterns remain in the command text. See the [standard library guide](##Oria.Std) for error handling,
 context requirements, and static versus dynamic values.
 -/
 
@@ -35,7 +36,7 @@ open Oria.Std.Command.Arg
 Declarations conservatively include world, scoreboard-reading, and random effects;
 an individual operation may use only a subset. -/
 @[expose] public def grade (target : DataTarget) (extraReq : ReqRow := Req.none) : Grade :=
-  ⟨target.requirements ||| extraReq, Eff.world ||| Eff.scoreboardRead ||| Eff.random ||| Eff.failure⟩
+  IR.Nbt.externalGrade (target.requirements ||| extraReq)
 
 /--
 Read a native I32 measurement. Omitting the path reads the target's root compound and
@@ -49,17 +50,17 @@ open Oria Oria.Std Oria.Std.Command.Arg
 example := Data.get (.storage "demo:state") (some (.key "points"))
 ```
 -/
-public def get (target : DataTarget) (path : Option (Nbt.Path Scalar (Nbt.Value .compound)) := none) :
+public def get (target : DataTarget) (path : Option Nbt.Query := none) :
     Prog (grade target) Int32 :=
   match path with
   | none => by
-      simpa [Eff.failure, Grade.seq, Grade.failure, grade, DataTarget.requirements, Oria.Command.Call.grade,
+      simpa [Eff.failure, Grade.seq, Grade.failure, grade, IR.Nbt.externalGrade, Oria.Command.Call.grade,
         Oria.Command.Call.requirements, Oria.Command.Ref.call,
         Command.Declarations.dataGet, Req.none] using
         (Oria.Command.emit <| Command.Declarations.dataGet.call <|
           .cons (Oria.Command.encode target) .nil)
   | some path => by
-      simpa [Eff.failure, Grade.seq, Grade.failure, grade, DataTarget.requirements, Oria.Command.Call.grade,
+      simpa [Eff.failure, Grade.seq, Grade.failure, grade, IR.Nbt.externalGrade, Oria.Command.Call.grade,
         Oria.Command.Call.requirements, Oria.Command.Ref.call,
         Command.Declarations.dataGetPath, Req.none] using
         (Oria.Command.emit <| Command.Declarations.dataGetPath.call <|
@@ -68,9 +69,9 @@ public def get (target : DataTarget) (path : Option (Nbt.Path Scalar (Nbt.Value 
 /-- Read a unique numeric tag, multiply by the construction-time scale, and round down to
 the native I32 result. Non-numeric values, zero matches, and multiple matches fail.
 The scale is encoded as a Double argument and must be finite. -/
-public def getScaled (target : DataTarget) (path : Nbt.Path Scalar (Nbt.Value .compound)) (scale : Float) :
+public def getScaled (target : DataTarget) (path : Nbt.Query) (scale : Float) :
     Prog (grade target) Int32 := by
-  simpa [Eff.failure, Grade.seq, Grade.failure, grade, DataTarget.requirements, Oria.Command.Call.grade,
+  simpa [Eff.failure, Grade.seq, Grade.failure, grade, IR.Nbt.externalGrade, Oria.Command.Call.grade,
     Oria.Command.Call.requirements, Oria.Command.Ref.call,
     Command.Declarations.dataGetScaled, Req.none] using
     (Oria.Command.emit <| Command.Declarations.dataGetScaled.call <|
@@ -84,7 +85,7 @@ public def merge (target : DataTarget) (value : Nbt.Value .compound) :
     Prog (grade target) Int32 := by
   match target with
   | .storage id =>
-    simpa [Eff.failure, Grade.seq, Grade.failure, grade, Oria.Command.Call.grade,
+    simpa [Eff.failure, Grade.seq, Grade.failure, grade, IR.Nbt.externalGrade, Oria.Command.Call.grade,
       Oria.Command.Call.requirements, Oria.Command.Ref.call,
       Command.Declarations.dataMergeStorage, Oria.Command.EncodedArgs.requirements, Oria.Command.EncodedArg.requirements, Args.foldl,
       Req.none] using
@@ -92,7 +93,7 @@ public def merge (target : DataTarget) (value : Nbt.Value .compound) :
         .cons (Oria.Command.encode id) <|
           .cons (Oria.Command.encode (⟨.compound, value⟩ : Nbt.Any)) .nil)
   | target =>
-    simpa [Eff.failure, Grade.seq, Grade.failure, grade, DataTarget.requirements, Oria.Command.Call.grade,
+    simpa [Eff.failure, Grade.seq, Grade.failure, grade, IR.Nbt.externalGrade, Oria.Command.Call.grade,
       Oria.Command.Call.requirements, Oria.Command.Ref.call,
       Command.Declarations.dataMerge, Req.none] using
       (Oria.Command.emit <| Command.Declarations.dataMerge.call <|
@@ -101,18 +102,18 @@ public def merge (target : DataTarget) (value : Nbt.Value .compound) :
 
 /-- Remove the selected nodes and return the removal count. Fails if no nodes are removed
 or the target cannot be modified. -/
-public def remove (target : DataTarget) (path : Nbt.Path Scalar (Nbt.Value .compound)) :
+public def remove (target : DataTarget) (path : Nbt.Query) :
     Prog (grade target) Int32 := by
   match target with
   | .storage id =>
-    simpa [Eff.failure, Grade.seq, Grade.failure, grade, Oria.Command.Call.grade,
+    simpa [Eff.failure, Grade.seq, Grade.failure, grade, IR.Nbt.externalGrade, Oria.Command.Call.grade,
       Oria.Command.Call.requirements, Oria.Command.Ref.call,
       Command.Declarations.dataRemoveStorage, Oria.Command.EncodedArgs.requirements, Oria.Command.EncodedArg.requirements, Args.foldl,
       Req.none] using
       (Oria.Command.emit <| Command.Declarations.dataRemoveStorage.call <|
         .cons (Oria.Command.encode id) <| .cons (Oria.Command.encode path) .nil)
   | target =>
-    simpa [Eff.failure, Grade.seq, Grade.failure, grade, DataTarget.requirements, Oria.Command.Call.grade,
+    simpa [Eff.failure, Grade.seq, Grade.failure, grade, IR.Nbt.externalGrade, Oria.Command.Call.grade,
       Oria.Command.Call.requirements, Oria.Command.Ref.call,
       Command.Declarations.dataRemove, Req.none] using
       (Oria.Command.emit <| Command.Declarations.dataRemove.call <|
@@ -136,11 +137,11 @@ example (n : Val Int32) := Data.modify (.storage "demo:state") (.key "points")
   .set (.value (.hole .i32 n))
 ```
 -/
-public def modify (target : DataTarget) (path : Nbt.Path Scalar (Nbt.Value .compound)) (op : DataOp) (source : DataSource) :
+public def modify (target : DataTarget) (path : Nbt.Query) (op : DataOp) (source : DataSource) :
     Prog (grade target source.requirements) Int32 := by
   match target with
   | .storage id =>
-    simpa [Eff.failure, Grade.seq, Grade.failure, grade, Oria.Command.Call.grade,
+    simpa [Eff.failure, Grade.seq, Grade.failure, grade, IR.Nbt.externalGrade, Oria.Command.Call.grade,
       Oria.Command.Call.requirements, Oria.Command.Ref.call,
       Command.Declarations.dataModifyStorage, DataSource.requirements, Oria.Command.EncodedArgs.requirements, Oria.Command.EncodedArg.requirements, Args.foldl,
       Req.none] using
@@ -148,7 +149,7 @@ public def modify (target : DataTarget) (path : Nbt.Path Scalar (Nbt.Value .comp
         .cons (Oria.Command.encode id) <| .cons (Oria.Command.encode path) <|
         .cons (Oria.Command.encode op) <| .cons (Oria.Command.encode source) .nil)
   | target =>
-    simpa [Eff.failure, Grade.seq, Grade.failure, grade, DataTarget.requirements, DataSource.requirements, Oria.Command.Call.grade,
+    simpa [Eff.failure, Grade.seq, Grade.failure, grade, IR.Nbt.externalGrade, DataSource.requirements, Oria.Command.Call.grade,
       Oria.Command.Call.requirements, Oria.Command.Ref.call,
       Command.Declarations.dataModify, Req.none] using
       (Oria.Command.emit <| Command.Declarations.dataModify.call <|
@@ -159,12 +160,10 @@ public def modify (target : DataTarget) (path : Nbt.Path Scalar (Nbt.Value .comp
 matches fail. A whole list counts as one value; omitting the path copies the root compound.
 Snapshots preserve native tags and can cross function and ADT boundaries. To retain one
 across invocations, explicitly persist it and write it to a persistent root. -/
-public def readOne (target : DataTarget)
-    (path : Option (Nbt.Path Scalar (Nbt.Value .compound)) := none) :
+@[noinline] public def readOne (target : DataTarget)
+    (path : Option Nbt.Query := none) :
     Prog (grade target) Nbt.Data := by
-  let program := Nbt.readExternal .one (Oria.Command.encode target).fragment
-      (path.map fun path => (Oria.Command.encode path).fragment)
-  cases path <;> simpa [Eff.failure, Grade.seq, Grade.failure, Nbt.externalGrade, grade, IR.Nbt.ReadMode.tag, Req.none] using program
+  simpa [grade, Req.none, IR.Nbt.ReadMode.tag] using Nbt.readExternal .one target.target (path.map Nbt.Query.operands)
 
 /--
 Copy all matches into a native NBT list in selection order. No matches yields a successful
@@ -174,25 +173,22 @@ retains its nested structure, so selecting one list produces an outer list conta
 ```lean
 open Oria Oria.Std Oria.Std.Command.Arg
 example :=
-  let path := (Nbt.Path.key "tasks").matching (nbt% {owner: "Ada"})
+  let path : Nbt.Query := (Nbt.Path.key "tasks").matching (nbt% {owner: "Ada"})
   Data.readAll (.storage "demo:state") (some (path.field "n"))
 ```
 -/
-public def readAll (target : DataTarget)
-    (path : Option (Nbt.Path Scalar (Nbt.Value .compound)) := none) :
+@[noinline] public def readAll (target : DataTarget)
+    (path : Option Nbt.Query := none) :
     Prog (grade target) (Nbt.Data (some .list)) := by
-  let program := Nbt.readExternal .all (Oria.Command.encode target).fragment
-      (path.map fun path => (Oria.Command.encode path).fragment)
-  cases path <;> simpa [Eff.failure, Grade.seq, Grade.failure, Nbt.externalGrade, grade, IR.Nbt.ReadMode.tag, Req.none] using program
+  simpa [grade, Req.none, IR.Nbt.ReadMode.tag] using Nbt.readExternal .all target.target (path.map Nbt.Query.operands)
 
 /-- Copy an ephemeral or persistent NBT snapshot to a game path, preserving its tags,
 values, and contents. Returns the number of changed targets on success; unchanged contents
 follow native modification-failure semantics. Uses native copying without macro stringification. -/
-public def write {t : Option Nbt.Tag} {r : Region} (target : DataTarget)
-    (path : Nbt.Path Scalar (Nbt.Value .compound)) (value : Val (Nbt.Data t) r) :
+@[noinline] public def write {t : Option Nbt.Tag} {r : Region} (target : DataTarget)
+    (path : Nbt.Query) (value : Val (Nbt.Data t) r) :
     Prog (grade target) Int32 := by
-  simpa [Eff.failure, Grade.seq, Grade.failure, Nbt.externalGrade, grade, Req.none] using
-    Nbt.writeExternal (Oria.Command.encode target).fragment (Oria.Command.encode path).fragment value
+  simpa [grade, Req.none] using Nbt.writeExternal target.target path.operands value
 
 end Oria.Std.Data
 
@@ -200,25 +196,33 @@ namespace Oria.Nbt
 
 open Oria.Std.Command.Arg
 
-private def suffix (path : Path Scalar (Value .compound)) : Command.Fragment EncodedVal :=
-  let fragment := (Command.encode path).fragment
-  { fragment with segments := (match path.head with | .key _ => [.token "."] | _ => []) ++ fragment.segments }
-
 /-- Copy a unique match from an ephemeral or persistent NBT value. Zero or multiple
 matches fail; omitting the path copies the whole value. The snapshot belongs to the
 current invocation arena, and the source remains unchanged. -/
-public def readOne {t : Option Tag} {r : Region} (value : Val (Data t) r)
-    (path : Option (Path Scalar (Value .compound)) := none) : Prog .failure Data := by
-  let program := readValue .one value (path.map suffix)
-  cases path <;> simpa [Eff.failure, Grade.seq, Grade.failure, suffix, IR.Nbt.ReadMode.tag, Req.none, Eff.none, Grade.pure] using program
+@[noinline] public def readOne {t : Option Tag} {r : Region} (value : Val (Data t) r)
+    (path : Option Query := none) : Prog .failure Data :=
+  readValue .one value (path.map Query.operands)
 
 /-- Collect selected nodes from an immutable NBT value into a new list. No matches yields
 a successful empty list. Omitting the path makes the whole source value one list element.
 The snapshot belongs to the current invocation arena. -/
-public def readAll {t : Option Tag} {r : Region} (value : Val (Data t) r)
-    (path : Option (Path Scalar (Value .compound)) := none) :
-    Prog .failure (Data (some .list)) := by
-  let program := readValue .all value (path.map suffix)
-  cases path <;> simpa [Eff.failure, Grade.seq, Grade.failure, suffix, IR.Nbt.ReadMode.tag, Req.none, Eff.none, Grade.pure] using program
+@[noinline] public def readAll {t : Option Tag} {r : Region} (value : Val (Data t) r)
+    (path : Option Query := none) :
+    Prog .failure (Data (some .list)) :=
+  readValue .all value (path.map Query.operands)
+
+/-- Measure a selected immutable snapshot without allocating another snapshot. Numbers
+return their floor, collections their length, compounds their field count, and strings
+their UTF-16 length. Missing or multiple selections fail. -/
+@[noinline] public def measure {t : Option Tag} {r : Region} (v : Val (Data t) r)
+    (p : Option Query := none) : Prog .failure Int32 :=
+  measureValue v (p.map Query.operands) false
+
+/-- Convert one numeric selection to I32 using native scale-1 semantics. Fractions are
+floored. This is a numeric conversion, not an exact tag check. Missing, nonnumeric,
+or multiple selections fail. The snapshot remains unchanged and no object is allocated. -/
+@[noinline] public def numberAt {t : Option Tag} {r : Region} (v : Val (Data t) r)
+    (p : Query) : Prog .failure Int32 :=
+  measureValue v (some p.operands) true
 
 end Oria.Nbt

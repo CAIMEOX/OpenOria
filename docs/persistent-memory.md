@@ -220,6 +220,9 @@ Initializers cannot read/update existing roots or execute native commands, inclu
 through transitive dependencies. They can allocate new Ref cells for the initial graph.
 
 Existing storage is checked against the ABI version and canonical root/schema JSON.
+A `Nbt.Snapshot A` contributes its full native schema to this identity, including inside
+an Option, Ref or nominal datatype. A raw `Nbt.Data` contributes its tag knowledge.
+Both use the same one-word native leaf during promotion and collection.
 The description includes stable root keys, closed root types, field/constructor order, and
 representation hints and resolved physical word kinds. Transient copy indices, register
 budgets, and initializer bodies are excluded. ABI 1 storage requires explicit replacement

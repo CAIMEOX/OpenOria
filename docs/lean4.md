@@ -102,7 +102,7 @@ normalization at the relevant elaboration boundary.
 Local `exprToSyntax` values belong to their elaboration context.
 Templates that cross declaration elaboration use independent syntax quotation.
 The [Lean quotation reference](https://lean-lang.org/doc/reference/latest/Notations-and-Macros/Defining-New-Syntax/)
-and [Qq](https://github.com/leanprover-community/quote4/tree/v4.31.0-rc2) describe these facilities.
+and [Qq](https://github.com/leanprover-community/quote4/tree/v4.36.0-rc2) describe these facilities.
 
 ## Interface and validation boundaries
 

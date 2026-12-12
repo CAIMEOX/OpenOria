@@ -66,7 +66,7 @@ run_cmd
   let index := (IR.Machine.referenceAt machine.table source entry.position).index
   unless index.val == 0 do throwError "fixture root order changed"
   let .ok out := score "#ret0" | throwError "result slot failed"
-  let .ok id := ResourcePath.parse s!"__oria/m0/b{(machine.definitionAt index).entry.index.val}"
+  let .ok id := ResourcePath.parse s!"zz_oria/m0/b{(machine.definitionAt index).entry.index.val}"
     | throwError "entry path failed"
   let ref : FunctionRef .plain := .ofId (.ofParts config.resourceNamespace id)
   for (outcome, expected) in [(Outcome.succeeded 0, (1 : Int32)), (.succeeded 23, 24), (.failed, -1)] do
@@ -89,7 +89,7 @@ run_cmd
   unless index.val == 0 do throwError "fixture root order changed"
   let .ok flag := score "#ret0" | throwError "flag slot failed"
   let .ok payload := score "#ret1" | throwError "payload slot failed"
-  let .ok path := ResourcePath.parse s!"__oria/m0/b{(machine.definitionAt index).entry.index.val}"
+  let .ok path := ResourcePath.parse s!"zz_oria/m0/b{(machine.definitionAt index).entry.index.val}"
     | throwError "entry path failed"
   let ref : FunctionRef .plain := .ofId (.ofParts config.resourceNamespace path)
   for (outcome, success, value, count) in [

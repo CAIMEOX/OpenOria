@@ -19,7 +19,7 @@ namespace Oria.Proofs.StdDataCompute
 open Oria.Std Oria.Std.Command.Arg
 
 private def store : DataTarget := .storage (.ofString "demo:data")
-private def path : Nbt.Path Scalar (Nbt.Value .compound) := (Nbt.Path.key "two words").at (.static (-1))
+private def path : Nbt.Query := (Nbt.Path.key "two words").at (.static (-1))
 
 private def calculation : Calculation :=
   .integer (.ofNbt (nbt% {type: "minecraft:add", inputs: [2, 3]}))

@@ -106,7 +106,7 @@ public def announceRoll : Prog ((Random.grade none).seq (Tellraw.grade .self)) I
 The unique read fails for an empty collection or an out-of-bounds index. -/
 @[mcfunction]
 public def selectedNumber (i : Val Int32) : Prog (Data.grade store) Int32 := do
-  let path := ((Nbt.Path.key "tasks").matching (nbt% {owner: "Ada"})).field "n"
+  let path : Nbt.Query := ((Nbt.Path.key "tasks").matching (.static (nbt% {owner: "Ada"}))).field "n"
   let values ← Data.readAll store (some path)
   let value ← Nbt.readOne values (some ⟨.index (.dynamic i), []⟩)
   Nbt.toI32 value

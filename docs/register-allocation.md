@@ -198,7 +198,7 @@ See [persistent memory](persistent-memory.md).
 
 A task's arena and data stack belong to its entire logical invocation, including parked
 intervals. Ordinary entries use a separate arena and stack. The collector rejects calls
-while the task slot is active, preserving persistent objects held only by task locals.
+while any task slot is active, preserving persistent objects held only by task locals.
 
 Each entry's allocation and scratch requirements include its transitive callees and Execute
 bodies. An entry initializes an arena or stack only when this summary requires it. Execute's
